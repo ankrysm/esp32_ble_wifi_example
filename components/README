@@ -1,0 +1,10 @@
+copy components from other repositories:
+
+* go to the esp32_ble_wifi_example/components directory
+
+* copy BLE support:
+ cp -pR ../../esp32_simple_nimble_core/components/* simpe_nimble_core
+ 
+* copy WiFi support:
+ cp -pR ../../esp32_simple_wifi_core/components/protocol_utils protocol_utils 
+ cp -pR ../../esp32_simple_wifi_core/components/simple_wifi_core simple_wifi_core

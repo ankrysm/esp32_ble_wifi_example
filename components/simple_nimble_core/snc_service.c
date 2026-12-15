@@ -185,7 +185,7 @@ static void start_advertising(void) {
     // Set device name
     name = ble_svc_gap_device_name();
     if (name == NULL) {
-        name = device_name ? device_name: strdup("BLE_monkey");
+        name = device_name ? device_name: "BLE_monkey";
     }
     adv_fields.name = (uint8_t *)name;
     adv_fields.name_len = strlen(name);

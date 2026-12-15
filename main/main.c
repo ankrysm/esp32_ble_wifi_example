@@ -23,10 +23,11 @@ int data_proc_cb(const char *data) {
 	return 0;
 }
 
-void app_main(void) {
-	ESP_LOGI(TAG, "%s: Hello world!", __func__);
+/**
+ * print some system infos
+ */
+void system_info_log() {
 
-	// **** Print chip information ****
 	esp_chip_info_t chip_info;
 	uint32_t flash_size;
 	esp_chip_info(&chip_info);
@@ -49,13 +50,18 @@ void app_main(void) {
 		ESP_LOGI(TAG, "%s: %" PRIu32 "MB %s flash", __func__, flash_size / (uint32_t)(1024 * 1024),
 				 (chip_info.features & CHIP_FEATURE_EMB_FLASH) ? "embedded" : "external");
 	}
-
-	// **** Application Init *************************
-	ESP_LOGI(TAG, "%s: heap size: free:%"PRIu32" bytes, minimum:%"PRIu32" bytes"
+	ESP_LOGI(TAG, "%s: initial heap size: free:%"PRIu32" bytes, minimum:%"PRIu32" bytes"
 			, __func__
 			, esp_get_free_heap_size()
 			, esp_get_minimum_free_heap_size()
 	);
+}
+
+void app_main(void) {
+	ESP_LOGI(TAG, "%s: Hello world!", __func__);
+	system_info_log();
+
+	// **** Application Init *************************
 
 	esp_err_t ret = nvs_flash_init();
 	if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
@@ -85,7 +91,6 @@ void app_main(void) {
 	uint8_t mac[6];
     ESP_ERROR_CHECK(esp_efuse_read_field_blob(ESP_EFUSE_MAC_FACTORY, &mac, sizeof(mac) * 8));
 	snprintf(config.device_name, sizeof(config.device_name), "ESP_%02X%02X%02X", mac[3], mac[4], mac[5]);
-//	snprintf(config.device_name, sizeof(config.device_name), "BLE_MONKEY");
 
 	ESP_LOGI(TAG, "%s: BLE device name:'%s'", __func__, config.device_name);
 

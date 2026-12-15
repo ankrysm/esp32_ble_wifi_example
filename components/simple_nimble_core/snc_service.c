@@ -206,7 +206,7 @@ static void start_advertising(void) {
     // Set advertisement fields
     rc = ble_gap_adv_set_fields(&adv_fields);
     if (rc != 0) {
-        ESP_LOGE(TAG, "failed to set advertising data, error code: %d", rc);
+        ESP_LOGE(TAG, "%s: failed to set advertising data, error code: %d", __func__, rc);
         return;
     }
 
@@ -226,7 +226,7 @@ static void start_advertising(void) {
     // Set scan response fields
     rc = ble_gap_adv_rsp_set_fields(&rsp_fields);
     if (rc != 0) {
-        ESP_LOGE(TAG, "failed to set scan response data, error code: %d", rc);
+        ESP_LOGE(TAG, "%s: failed to set scan response data, error code: %d", __func__, rc);
         return;
     }
 
@@ -242,10 +242,10 @@ static void start_advertising(void) {
     rc = ble_gap_adv_start(own_addr_type, NULL, BLE_HS_FOREVER, &adv_params,
                            gap_event_handler, NULL);
     if (rc != 0) {
-        ESP_LOGE(TAG, "failed to start advertising, error code: %d", rc);
+        ESP_LOGE(TAG, "%s: failed to start advertising, error code: %d", __func__, rc);
         return;
     }
-    ESP_LOGI(TAG, "advertising started!");
+    ESP_LOGI(TAG, "%s: advertising started!", __func__);
 }
 
 
@@ -832,7 +832,7 @@ esp_err_t snc_init(snc_config_t *config) {
     			snc_handle_timer(timer4server, 0);
     			snc_handle_timer(timer4server, 1); // start it
 
-    			device_name = strdup(config->device_name ? config->device_name : "BLE_monkey");
+    			device_name = strdup(config->device_name);
 
     			// NimBLE stack initialization
     			ret = nimble_port_init();

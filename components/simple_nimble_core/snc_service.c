@@ -16,7 +16,9 @@ static const char *TAG = "BLE_SRVC";
 void ble_store_config_init(void);
 
 static uint16_t conn_handle=0;
-static bool snc_is_up = false;
+//static bool snc_is_up = false;
+
+snc_service_status_t s_snc_service_status = snc_srv_sts_none;
 
 // ************** Timer Util ***************************
 
@@ -282,7 +284,6 @@ static int gap_event_handler(struct ble_gap_event *event, void *arg) {
             // Print connection descriptor
             print_conn_desc(&desc);
 
-            conn_handle = event->connect.conn_handle;
 
             // Try to update connection parameters.
             // BT spec requires: supervision_timeout > (1+latency)*itvl/4
@@ -303,6 +304,9 @@ static int gap_event_handler(struct ble_gap_event *event, void *arg) {
             }
 
     		if ( snc_mutex_lock()) {
+    			// store connection handle
+                conn_handle = event->connect.conn_handle;
+                s_snc_service_status |= snc_srv_sts_connected;
                 // start/restart session timer
                 snc_handle_timer(timer4session, 1);
                 // stop server timer
@@ -314,7 +318,7 @@ static int gap_event_handler(struct ble_gap_event *event, void *arg) {
     		}
 
         }
-        /* Connection failed, restart advertising */
+        // Connection failed, restart advertising
         else {
             start_advertising();
         }
@@ -326,7 +330,6 @@ static int gap_event_handler(struct ble_gap_event *event, void *arg) {
         ESP_LOGI(TAG, "disconnected from peer; reason=%d",
                  event->disconnect.reason);
 
-        conn_handle = BLE_HS_CONN_HANDLE_NONE;
 
         /* Reset heart rate subscription state */
         gatt_svr_reset_subscription();
@@ -335,6 +338,10 @@ static int gap_event_handler(struct ble_gap_event *event, void *arg) {
         start_advertising();
 
 		if ( snc_mutex_lock()) {
+			// reset connection handler
+	        conn_handle = BLE_HS_CONN_HANDLE_NONE;
+            s_snc_service_status &= ~snc_srv_sts_connected;
+
             // start server timer
             snc_handle_timer(timer4server, 1);
 
@@ -604,9 +611,18 @@ static int snc_data_r_chr_access(
 		}
 		ESP_LOGI(TAG, "%s: read message '%s'", __func__, gatt_data_r_buffer);
 
-		// Write the current string to the response buffer
-		os_mbuf_append(ctxt->om, gatt_data_r_buffer, strlen(gatt_data_r_buffer));
+		// Write the current string as fragments to the response buffer
 
+	    size_t total   = strlen(gatt_data_r_buffer);
+	    uint16_t mtu   = ble_att_mtu(conn_handle);
+	    size_t remaining = total - ctxt->offset;
+	    size_t to_copy   = remaining <= mtu ? remaining : mtu;
+
+	    int rc;
+	    if ((rc=os_mbuf_append(ctxt->om, &gatt_data_r_buffer[ctxt->offset], to_copy)) != 0) {
+	    	ESP_LOGE(TAG, "%s: os_mbuf_append failed, rc=%d", __func__, rc);
+	    	return BLE_ATT_ERR_INSUFFICIENT_RES;
+	    }
 
 		return 0;
 
@@ -821,10 +837,17 @@ esp_err_t snc_init(snc_config_t *config) {
 
     if ( snc_mutex_lock()) {
 
-    	if ( snc_is_up) {
+    	if ( s_snc_service_status & snc_srv_sts_is_up) {
     		ESP_LOGW(TAG, "%s: snc is already up", __func__);
     	} else {
     		do {
+    			ESP_LOGI(TAG, "%s: timeout millies: session:%d, server%d, device_name:%s"
+    					, __func__
+						, config->session_timeout_millies
+						, config->server_timeout_millies
+						, config->device_name
+    			);
+
     			// init timer
     			snc_session_timeout_millies = config->session_timeout_millies;
     			snc_server_timeout_millies = config->server_timeout_millies;
@@ -865,7 +888,7 @@ esp_err_t snc_init(snc_config_t *config) {
 
     			data_processing_cb = config->callback;
 
-    			snc_is_up = true;
+    			s_snc_service_status |= snc_srv_sts_is_up;
     			fret = ESP_OK;
     		} while(0);
     	}
@@ -885,7 +908,7 @@ void snc_cleanup() {
 
 	if (snc_mutex_lock()) {
 
-		if ( snc_is_up) {
+		if ( s_snc_service_status & snc_srv_sts_is_up) {
 			// delete timer
 			snc_handle_timer(timer4session, 3);
 			snc_handle_timer(timer4server, 3);
@@ -898,12 +921,12 @@ void snc_cleanup() {
 
 			ESP_ERROR_CHECK_WITHOUT_ABORT(nimble_port_deinit());
 
-
 			if ( device_name) {
 				free(device_name);
 				device_name = NULL;
 			}
-			snc_is_up = false;
+			s_snc_service_status &=  ~snc_srv_sts_is_up;
+
 		} else {
     		ESP_LOGW(TAG, "%s: snc isn't up anymore", __func__);
 		}
@@ -927,15 +950,14 @@ void snc_send_string_to_client(const char *str) {
 
 }
 
-bool is_snc_up() {
-	bool rc=false;
+snc_service_status_t get_snc_status() {
+	snc_service_status_t ret = snc_srv_sts_none;
 	if (snc_mutex_lock()) {
-		rc = snc_is_up;
+		ret = s_snc_service_status;
 		snc_mutex_unlock();
 	} else {
 		ESP_LOGE(TAG, "%s: snc_mutex_lock failed", __func__);
 	}
-
-	return rc;
-
+	return ret;
 }
+

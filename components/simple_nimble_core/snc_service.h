@@ -18,7 +18,6 @@
 
 /* ESP APIs */
 #include "esp_log.h"
-//#include "nvs_flash.h"
 #include "sdkconfig.h"
 
 /* FreeRTOS APIs */
@@ -45,8 +44,14 @@
 #define BLE_GAP_APPEARANCE_GENERIC_TAG 0x0200
 #define BLE_GAP_LE_ROLE_PERIPHERAL 0x00
 
-#define BLE_MESSAGE_LEN 50 // TODO max. payload in NimBLE is 27 bytes
+#define BLE_MESSAGE_LEN 256 // TODO max. payload in NimBLE is 27 bytes??
 
+// bits for connection status
+typedef enum {
+	snc_srv_sts_none      =0x0000,
+	snc_srv_sts_is_up     =0x0001,
+	snc_srv_sts_connected =0x0002,
+} snc_service_status_t;
 
 typedef int (*data_processing)(const char *data);
 
@@ -62,7 +67,8 @@ typedef struct snc_config {
 /* Prototypes */
 esp_err_t snc_init(snc_config_t *config);
 void snc_cleanup();
-bool is_snc_up();
+//bool is_snc_up();
+snc_service_status_t get_snc_status();
 void snc_send_string_to_client(const char *str);
 
 

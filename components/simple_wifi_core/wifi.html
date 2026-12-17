@@ -60,6 +60,7 @@
             border-radius: 4px;
             font-size: 1em;
             cursor: pointer;
+			margin: 0em 0.1em 1em 0em
         }
         button:hover { background: #1a5cb8; }
         #status {
@@ -70,9 +71,9 @@
     </style>
 </head>
 <body>
-	<div id="status-div">
+	<div id="status_div">
 		<h1>WIFI Status</h1>
-		<table id="sta-table">
+		<table id="status_table">
 		    <thead>
 		        <tr class="special-row">
 		            <th>Interface</th>
@@ -81,16 +82,21 @@
 		            <th>Status</th>
 		        </tr>
 		    </thead>
-		    <tbody id="sta-tbody"></tbody>
+		    <tbody id="status_tbody"></tbody>
 		</table>
 
-	  	<button id="setting-btn">Settings</button>
-	  	<button id="close-ap-btn">close AP</button>
+	  	<button id="sta_settings_btn">STA Settings</button>
+	  	<button id="ap_settings_btn">AP Settings</button>
+		<br>
+	  	<button id="close_ap_btn">Close AP</button>
+	  	<button id="start_ap_btn">Start AP</button>
+		<br>
+	  	<button id="restart_btn">Restart</button>
 	</div>
 
-	<div id="ap-div">
+	<div id="sta_settings_div">
 	    <h1>Choose Access Point</h1>
-	    <table id="ap-table">
+	    <table id="sta_settings_table">
 	        <thead>
 	            <tr>
 	                <th>SSID</th>
@@ -99,41 +105,66 @@
 	                <th>Authentification</th>
 	            </tr>
 	        </thead>
-	        <tbody id="ap-tbody"></tbody>
+	        <tbody id="sta_tbody"></tbody>
 	    </table>
 		<div class="form-group">
-		    <label for="ssid">SSID (leave it blank if AP only)</label>
-		    <input type="text" id="ssid" placeholder="Choose SSID from table or enter SSID">
+		    <label for="sta_ssid">SSID (leave it blank if AP only)</label>
+		    <input type="text" id="sta_ssid" placeholder="Choose SSID from table or enter SSID">
 		</div>
 	
 		<div class="form-group">
-		    <label for="password">
-		    Password&nbsp;&nbsp;<span id="toggle-password" >&#x1F441;</span>
+		    <label for="sta_password">
+		    Password&nbsp;&nbsp;<span id="toggle_sta_password" >&#x1F441;</span>
 		    </label>
-		  <input type="password" id="password" placeholder="Enter password">
+		  <input type="password" id="sta_password" placeholder="Enter password">
 		</div>
 
-		<button id="save-btn">Save</button>
-	   	<button id="cancel-btn">Cancel</button>
+		<button id="sta_save_btn">Save</button>
+	   	<button id="sta_cancel_btn">Cancel</button>
 	</div>
 
+	<div id="ap_settings_div">
+		<h1>Access Point Settings</h1>
+		<div class="form-group">
+		    <label for="ap_ssid">SSID</label>
+		    <input type="text" id="ap_ssid" placeholder="AP SSID">
+		</div>
+
+		<div class="form-group">
+		    <label for="ap_password">
+		    Password&nbsp;&nbsp;<span id="toggle_ap_password" >&#x1F441;</span>
+		    </label>
+		  <input type="password" id="ap_password" placeholder="Enter password">
+		</div>
+
+		<div class="form-group">
+		    <label for="ap_channel">Channel (1-14)</label>
+			<p>Common values avoid overlap are 1, 6, 11. Avoid 14. See <a href="https://en.wikipedia.org/wiki/List_of_WLAN_channels">here</a> for more informations</p>
+		    <input type="text" id="ap_channel" placeholder="Channel 1-14">
+		</div>
+
+		<button id="ap_save_btn">Save</button>
+		<button id="ap_cancel_btn">Cancel</button>
+	</div>
+	
     <p id="status"></p>
 
     <script>
-    	const passwordInput = document.getElementById('password');
-		const toggleIcon = document.getElementById('toggle-password');
-		const aplist = document.getElementById('ap-table');
-		const statusDiv=document.getElementById('status-div');
-		const apDiv=document.getElementById('ap-div');
+		const aplist = document.getElementById('sta_settings_table');
+		
+		const statusDiv=document.getElementById('status_div');
+		const staDiv=document.getElementById('sta_settings_div');
+		const apDiv=document.getElementById('ap_settings_div');
 
 		const metaDesc = document.querySelector('meta[name="jsonroot"]');
-		
 		const jsonroot = metaDesc ? metaDesc.content :"";
-		const uri4ap = jsonroot +"ap.json"
+		const uri4aplist = jsonroot + "ap.json"
 		const uri4status = jsonroot + "status.json"
-		const uri4store = jsonroot + "store.html"
+		const uri4store  = jsonroot + "store.html"
 		
-		let modus=0; // 0 -status, 1 - ap
+		let jdata={};
+		
+		let modus=0; // 0 -status, 1 - sta, 2 - ap
 		let uri4json="";
 		
 		const timer_interval = 2000;
@@ -152,13 +183,23 @@
 			modus=m;
 			apDataString="xxxx";
 			if ( modus==1) {
-				uri4json = uri4ap;
+				// STA settings
+				uri4json = uri4aplist;
+				statusDiv.style.display='none'
+				apDiv.style.display='none'
+				staDiv.style.display='block'
+			} else if ( modus==2) {
+				// AP settings
+				uri4json = uri4status;
 				statusDiv.style.display='none'
 				apDiv.style.display='block'
+				staDiv.style.display='none'
 			} else {
+				// Status
 				uri4json = uri4status;
 				statusDiv.style.display='block'
 				apDiv.style.display='none'
+				staDiv.style.display='none'
 			}
 		}
 
@@ -191,9 +232,11 @@
 			fetch(uri4json)
 				.then(res => res.json())
 				.then(data => {
-					//console.log("fetched data from " + uri4json);
+					console.log("fetched data from " + uri4json);
+					jdata = data;
 					renderStatusTable(data);
-					showMessage(data.result);
+										
+					//showMessage(data.result);
 					
 					let newApString="";
 					
@@ -210,12 +253,12 @@
 							renderAplistTable(data.aplist);
 						}
 					} else {
-				        const tbody = document.getElementById('ap-tbody');
+				        const tbody = document.getElementById('sta_tbody');
 						tbody.innerHTML = '';
 					}
 				})
 				.catch(err => {
-					showMessage('Fehler: ' + err.message );
+					showMessage('Load status failed: ' + err.message );
 				});
 		}
 		
@@ -224,7 +267,7 @@
 		}
 
         function renderAplistTable(data) {
-            const tbody = document.getElementById('ap-tbody');
+            const tbody = document.getElementById('sta_tbody');
             tbody.innerHTML = '';
             data.forEach((ap, index) => {
                 const tr = document.createElement('tr');
@@ -241,7 +284,7 @@
         }
 		
 		function renderStatusTable(data) {
-		    const tbody = document.getElementById('sta-tbody');
+		    const tbody = document.getElementById('status_tbody');
 		    tbody.innerHTML = '';
 			let tr = document.createElement('tr');
 			tr.className="special-row";
@@ -278,82 +321,150 @@
 		
         function selectRow(tr, index) {
             // Vorherige Auswahl zurücksetzen
-            document.querySelectorAll('#ap-tbody tr').forEach(r => r.classList.remove('selected'));
+            document.querySelectorAll('#sta_tbody tr').forEach(r => r.classList.remove('selected'));
             tr.classList.add('selected');
             // SSID in das Textfeld übernehmen
-            document.getElementById('ssid').value = apData.aplist[index].ssid || '';
+            document.getElementById('sta_ssid').value = apData.aplist[index].ssid || '';
         }
 
+		function store_data(url, descr) {
+			console.log(descr+ ", url=" + url);
+			fetch(url)
+				.then(res => res.json())
+			    .then(data => {
+					console.log(descr +", response " + data.msg);
+					showMessage(descr + ": " + data.msg);
+			    })
+			    .catch(err => {
+					console.log(descr +", Error: " + err.message);
+			        showMessage(descr + ', Error: ' + err.message);
+			    });
+		}
+
 		// Toggle show/hide password
- 		toggleIcon.addEventListener('click', function () {
+		// STA
+		const staPasswordInput = document.getElementById('sta_password');
+		const toggleStaIcon = document.getElementById('toggle_sta_password');
+ 		toggleStaIcon.addEventListener('click', function () {
 			// Toggle between 'password' and 'text' types
-			if (passwordInput.type === 'password') {
-			  passwordInput.type = 'text';
-			  toggleIcon.textContent = '\u{1F512}'; // Change icon to indicate hidden state
+			if (staPasswordInput.type === 'password') {
+			  staPasswordInput.type = 'text';
+			  toggleStaIcon.textContent = '\u{1F512}'; // Change icon to indicate hidden state
 			} else {
-			  passwordInput.type = 'password';
-			  toggleIcon.textContent = '\u{1F441}'; // Change icon to indicate visible state
+			  staPasswordInput.type = 'password';
+			  toggleStaIcon.textContent = '\u{1F441}'; // Change icon to indicate visible state
 			}
 		  });
-		          
-        // Save-Button
-        document.getElementById('save-btn').addEventListener('click', () => {
-            const ssid = document.getElementById('ssid').value;
-            const password = document.getElementById('password').value;
+		// AP  
+		const apPasswordInput = document.getElementById('ap_password');
+		const toggleApIcon = document.getElementById('toggle_ap_password');
+		toggleApIcon.addEventListener('click', function () {
+		  // Toggle between 'password' and 'text' types
+		  if (apPasswordInput.type === 'password') {
+		    apPasswordInput.type = 'text';
+		    toggleApIcon.textContent = '\u{1F512}'; // Change icon to indicate hidden state
+		  } else {
+		    apPasswordInput.type = 'password';
+		    toggleApIcon.textContent = '\u{1F441}'; // Change icon to indicate visible state
+		  }
+		 });
+		    
+		       
+        // STA-Save-Button
+        document.getElementById('sta_save_btn').addEventListener('click', () => {
+            const ssid = document.getElementById('sta_ssid').value;
+            const password = document.getElementById('sta_password').value;
 			
 			if ( password.length >0 && password.length <8) {
 				showMessage('The password must be empty or at least 8 characters long');
 				return;
 			}
 
-			const params={ssid:ssid, pw:password};
+			const params={topic:"STA", ssid:ssid, pw:password};
 			const queryString = new URLSearchParams(params).toString();
 			const url=uri4store +'?'+  queryString;
-			console.log(url);
-			fetch(url)
-            .then(res => {
-                if (res.ok) {
-                    showMessage('stored.');
-                } else {
-                    showMessage('store failed.');
-                }
-            })
-            .catch(err => {
-                showMessage('Error: ' + err.message);
-            });
+			store_data(url, "Store STA settings");
 			
 			set_mode(0);
         });
-		// close AP button
-		document.getElementById('close-ap-btn').addEventListener('click', () => {
-			const params={mode:"sta"};
+
+		document.getElementById("ap_channel").addEventListener("input", function () {
+		  	this.value = this.value.replace(/[^0-9]/g, ""); // keep digits only
+		});
+		
+		// AP-Save-Button
+		document.getElementById('ap_save_btn').addEventListener('click', () => {
+		    const ssid = document.getElementById('ap_ssid').value;
+		    const password = document.getElementById('ap_password').value;
+			const channel  = Number(document.getElementById('ap_channel').value);
+			
+			if ( password.length >0 && password.length <8) {
+				showMessage('The password must be empty or at least 8 characters long');
+				return;
+			}
+			if ( channel < 1 || channel > 14) {
+				showMessage('The value for the channel must be between 1 and 14'); 
+				return;
+			}
+
+			const params={topic:"AP", apssid:ssid, appw:password, apchannel:channel};
 			const queryString = new URLSearchParams(params).toString();
-			const url=uri4store+'?'+ queryString;
-			console.log(url);
-			fetch(url)
-		     .then(res => {
-		         if (res.ok) {
-		             showMessage('success.');
-		         } else {
-		             showMessage('failed.');
-		         }
-		     })
-		     .catch(err => {
-		         showMessage('Error: ' + err.message);
-		     });
+			const url=uri4store +'?'+  queryString;
+			store_data(url, "Store AP settings");
 			
 			set_mode(0);
+		});
+		
+		// close AP button
+		document.getElementById('close_ap_btn').addEventListener('click', () => {
+			const params={topic:"closeap"};
+			const queryString = new URLSearchParams(params).toString();
+			const url=uri4store+'?'+ queryString;
+			store_data(url, "Close AP");
+			set_mode(0);
 		 });
-		// cancel-Button
-		document.getElementById('cancel-btn').addEventListener('click', () => {
+
+		 // start AP button
+		 document.getElementById('start_ap_btn').addEventListener('click', () => {
+		 	const params={topic:"startap"};
+		 	const queryString = new URLSearchParams(params).toString();
+		 	const url=uri4store+'?'+ queryString;
+		 	store_data(url, "Start AP");
+		 	set_mode(0);
+		  });
+		 
+		// Restart button
+		document.getElementById('restart_btn').addEventListener('click', () => {
+			const params={topic:"restart"};
+			const queryString = new URLSearchParams(params).toString();
+			const url=uri4store+'?'+ queryString;
+			store_data(url, "Restart");
 			set_mode(0);
 		});
-		// settings-Button
-		document.getElementById('setting-btn').addEventListener('click', () => {
+		 
+		// cancel-Button
+		document.getElementById('sta_cancel_btn').addEventListener('click', () => {
+			set_mode(0);
+		});
+		document.getElementById('ap_cancel_btn').addEventListener('click', () => {
+			set_mode(0);
+		});
+		// STA settings-Button
+		document.getElementById('sta_settings_btn').addEventListener('click', () => {
 			set_mode(1);
 		});
+		// AP settings-Button
+		document.getElementById('ap_settings_btn').addEventListener('click', () => {
+			set_mode(2);
+			const ap_ssid = document.getElementById('ap_ssid');
+			//const ap_password = document.getElementById('ap_password');
+			const ap_channel  = document.getElementById('ap_channel');
+			ap_ssid.value = jdata.ap.ssid;
+			ap_channel.value = jdata.ap.channel;
+
+		});
         
-		console.log("json names for ap/status/store:" + uri4ap + "/" + uri4status + "/" + uri4store);
+		console.log("json names for ap/status/store:" + uri4aplist + "/" + uri4status + "/" + uri4store);
 
 		// init
 		set_mode(0);

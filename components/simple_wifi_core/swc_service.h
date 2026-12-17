@@ -1,12 +1,12 @@
 /*
- * swc_net.h
+ * swc_service.h
  *
  *  Created on: 06.11.2026
  *      Author: andreas
  */
 
-#ifndef SIMPLE_WIFI_CORE_SWC_NET_H_
-#define SIMPLE_WIFI_CORE_SWC_NET_H_
+#ifndef SIMPLE_WIFI_CORE_SWC_SERVICE_H_
+#define SIMPLE_WIFI_CORE_SWC_SERVICE_H_
 
 #include <string.h>
 #include "freertos/FreeRTOS.h"
@@ -41,8 +41,7 @@
 #define NVL(a,b) ((a)?(a):(b))
 #endif
 
-//#define MAX_STA_CONN      5
-//#define ESP_AP_WIFI_CHANNEL 11
+//#define WITH_TASK_LOGGING
 
 #define ESP_WIFI_SCAN_AUTH_MODE_THRESHOLD WIFI_AUTH_WPA_PSK
 
@@ -152,9 +151,11 @@ typedef enum {
 	APEVT_TASKTIMER_TICK,     // Task timer tick
 
 	// external events
-	APEVT_CMD_RECONFIGURE,    // reconfigure connection with new SSID/Password
-	APEVT_CMD_SCAN_START,     // scan start triggered, disable reconnect
-	APEVT_CMD_AP_STOP,        // stop AP Mode
+	APEVT_CMD_RECONFIGURE_STA, // reconfigure connection with new SSID/Password
+	APEVT_CMD_RECONFIGURE_AP,  // reconfigure AP with new SSID/Password/channel
+	APEVT_CMD_SCAN_START,      // scan start triggered, disable reconnect
+	APEVT_CMD_AP_STOP,         // stop AP Mode
+	APEVT_CMD_AP_START,        // start AP Mode
 } swc_event_t;
 
 
@@ -163,7 +164,7 @@ typedef enum {
 
 	// STA: (client for an access point)
 	// interface status
-	s_wifi_sta_not_configured, // not configured, (no SSID configured, AP can be used only)
+	s_wifi_sta_idle, // not configured, (no SSID configured, AP can be used only)
 	s_wifi_sta_starting, // Interface is starting
 	s_wifi_sta_started, // Interface is started, try to get a connection
 	s_wifi_sta_stopping, // Interface is stopping
@@ -268,12 +269,14 @@ typedef struct wifi_connection_data {
 	// SoftAP
 	wifi_config_t wifi_ap_config;
 	esp_netif_t *esp_netif_ap;
+
 	int ap_connection_count;
 	swc_wifi_status_t ap_if_status;
 
 	// STA
 	wifi_config_t wifi_sta_config;
 	esp_netif_t *esp_netif_sta;
+
 	swc_wifi_status_t sta_if_status;
 	swc_wifi_status_t sta_connect_status;
 	esp_netif_ip_info_t sta_ip_info;
@@ -293,7 +296,7 @@ char* wifi_mode2text(wifi_mode_t mode);
 char* wifi_status2text(swc_wifi_status_t sts);
 char* auth_mode2text(int authmode);
 
-esp_err_t init_simple_wifi_core();
+esp_err_t swc_init();
 
 void get_wifi_connection_data(swc_connection_data_t *data);
 cJSON* swc_get_ap_list_json();
@@ -303,4 +306,4 @@ bool swc_get_handler(httpd_req_t *req);
 esp_err_t swc_erase_config();
 
 
-#endif /* SIMPLE_WIFI_CORE_SWC_NET_H_ */
+#endif /* SIMPLE_WIFI_CORE_SWC_SERVICE_H_ */

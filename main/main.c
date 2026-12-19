@@ -39,18 +39,323 @@ void system_info_log() {
 	}
 }
 
+static void timer4restart_cb( TimerHandle_t xTimer ) {
+	ESP_LOGI(TAG, "%s: RESTART timer expired", __func__);
+	esp_restart();
+}
+
+void delayed_restart(int sec) {
+	TimerHandle_t timer_handle = xTimerCreate(
+			NULL,
+			pdMS_TO_TICKS(sec * 1000),
+			pdFALSE, // one shot
+			( void * ) 0,
+			timer4restart_cb
+	);
+	xTimerStart(timer_handle, 0);
+	ESP_LOGI(TAG, "%s: executed", __func__);
+}
+
 #ifdef WITH_SNC
 
-static int snc_cnt=0;
+//static int snc_cnt=0;
+
+#define SNC_USAGE "usage <cmd [param]>, cmd:reset,restart,info,ip,app,ble,help,h. Optional param:ap,sta,sys,keep,down"
+
+static void data_proc_reset(int iparam, char *txt, size_t sz_txt) {
+	swc_storage_name_t p = 0;
+	if (!iparam) {
+		// not specified - all
+		p = swc_storage_cfg_ap | swc_storage_cfg_sta | swc_storage_cfg_sys;
+	} else {
+		if (iparam & 0x01) {
+			// STA
+			p |= swc_storage_cfg_sta;
+		}
+		if (iparam & 0x02) {
+			// AP
+			p |= swc_storage_cfg_ap;
+		}
+		if (iparam & 0x04) {
+			// SYS
+			p = swc_storage_cfg_sys;
+		}
+	}
+
+	esp_err_t rc = swc_erase_blob(p);
+	if ( rc == ESP_OK ) {
+		strlcpy(txt, "Done.", sz_txt);
+	}  else {
+		snprintf(txt, sz_txt, "reset failed: %s", esp_err_to_name(rc));
+	}
+}
+
+static void data_proc_restart(int iparam, char *txt, size_t sz_txt) {
+	delayed_restart(20); // need a little more time
+	strlcpy(txt, "Restart initiated.", sz_txt);
+}
+
+// show interface status
+static void data_proc_info(int iparam, char *txt, size_t sz_txt) {
+    swc_connection_data_t swc_data;
+	get_wifi_connection_data(&swc_data);
+
+
+	if (!iparam) {
+		// not specified - all
+		iparam = 0xFF;
+	}
+	memset(txt, 0, sz_txt);
+	char ltxt[128];
+	char *tz="";
+	if (iparam & 0x01) {
+		// STA
+		snprintf(ltxt, sizeof(ltxt),"%sSTA:%s/%s/%s"
+				, tz
+				, swc_data.cfg_sta.sta_ssid
+				, wifi_status2text(swc_data.sta_if_status)
+				, wifi_status2text(swc_data.sta_connect_status)
+		);
+		strlcat(txt, ltxt, sz_txt);
+		tz=", ";
+	}
+	if (iparam & 0x02) {
+		// AP
+		snprintf(ltxt, sizeof(ltxt),"%sAP:%s/%s"
+				, tz
+				, swc_data.cfg_ap.ap_ssid
+				, wifi_status2text(swc_data.ap_if_status)
+		);
+		strlcat(txt, ltxt, sz_txt);
+		tz=", ";
+	}
+	if (iparam & 0x04) {
+		// SYS (2 snprintfs to prevent truncation warnings from compiler
+		snprintf(ltxt, sizeof(ltxt),"%sSYS: host:%s jr:%s "
+				, tz
+				, swc_data.cfg_sys.hostname
+				, swc_data.cfg_sys.jsonroot
+		);
+		strlcat(txt, ltxt, sz_txt);
+		snprintf(ltxt, sizeof(ltxt),HEAP_SIZE_FORMAT_SHORT
+				, HEAP_SIZE_VALUES
+		);
+		strlcat(txt, ltxt, sz_txt);
+		tz=", ";
+	}
+}
+
+static void data_proc_ip(int iparam, char *txt, size_t sz_txt) {
+    swc_connection_data_t swc_data;
+	get_wifi_connection_data(&swc_data);
+
+	if (!iparam) {
+		// not specified - all
+		iparam = 0x03; // without SYS
+	}
+
+	memset(txt, 0, sz_txt);
+	char ltxt[96];
+	char *tz="";
+	if (iparam & 0x01) {
+		// STA
+		snprintf(ltxt, sizeof(ltxt),"%sSTA:"IPSTR"/"IPSTR"/"IPSTR
+				, tz
+				, IP2STR(&swc_data.sta_ip_info.ip)
+				, IP2STR(&swc_data.sta_ip_info.netmask)
+				, IP2STR(&swc_data.sta_ip_info.gw)
+		);
+		tz=", ";
+		strlcat(txt, ltxt, sz_txt);
+	}
+	if (iparam & 0x02) {
+		// AP
+		snprintf(ltxt, sizeof(ltxt),"%sAP:%s/%s/%s/%d"
+				, tz
+				, DEFAULT_AP_IP
+				, DEFAULT_AP_NETMASK
+				, DEFAULT_AP_GATEWAY
+				, swc_data.cfg_ap.ap_channel
+		);
+		tz=", ";
+		strlcat(txt, ltxt, sz_txt);
+	}
+	if (iparam & 0x04) {
+		// SYS not relevant
+		snprintf(ltxt, sizeof(ltxt), "%sSYS:---", tz);
+		tz=", ";
+		strlcat(txt, ltxt, sz_txt);
+	}
+}
+
+static void data_proc_appinfo(int iparam, char *txt, size_t sz_txt) {
+	const esp_app_desc_t *app_desc = esp_app_get_description();
+	snprintf(txt, sz_txt,"APP: %s/%s/%s"
+			, app_desc->version
+			, app_desc->date
+			, app_desc->time
+	);
+}
+
+static void timer4shutsown_ble_cb( TimerHandle_t xTimer ) {
+	ESP_LOGI(TAG, "%s: timer expired", __func__);
+	snc_cleanup();
+}
+
+
+/**
+ * ble [keep|down]
+ * keep - disable server shutdown after inactivity
+ * down - shutdown server
+ */
+static void data_proc_ble(int iparam, char *txt, size_t sz_txt) {
+
+	char *info="";
+
+	if (iparam & 0x08) {
+		// keep
+		snc_keep_server();
+		info = ", keep server";
+
+	} else if (iparam &0x10) {
+		// down
+		TimerHandle_t timer_handle = xTimerCreate(
+				NULL,
+				pdMS_TO_TICKS(20 * 1000),
+				pdFALSE, // one shot
+				( void * ) 0,
+				timer4shutsown_ble_cb
+		);
+		xTimerStart(timer_handle, 0);
+		info =", shutdown triggered";
+	}
+	snc_config_t cfg;
+	get_snc_config(&cfg);
+
+	snprintf(txt, sz_txt,"BLE:%s, timeout: session:%d/server:%d%s"
+			, cfg.device_name, cfg.session_timeout_millies, cfg.server_timeout_millies, info);
+
+
+}
+
+static void data_proc_help(int iparam, char *txt, size_t sz_txt) {
+	strlcpy(txt, SNC_USAGE, sz_txt);
+}
 
 /**
  * callback for BLE stack
+ * commands:
+ *   reset [ap|sta]- cleare WiFi config
+ *   info [ap|sta] - show WiFi status
+ *   ip [ap|sta] - show ip address
+ *   app - app info
+ *   ble [keep|down] - BLE settings
+ *   h,help - help
  */
 int data_proc_cb(const char *data) {
 	ESP_LOGI(TAG, "%s: received data '%s'", __func__, data?data:"");
 
-	char txt[BLE_MESSAGE_LEN];
-	snprintf(txt, sizeof(txt), "%d:%s", snc_cnt++, data);
+
+	char *s, *tofree, *tok;
+	s = tofree = strdup(data);
+	tok = NULL;
+
+	char txt[BLE_MESSAGE_LEN] = {0};
+
+	// icmd:                  10       11         12      13    14      15  16     17
+	const char *cmdlist[] = {"reset", "restart", "info", "ip", "help", "h", "app", "ble", NULL};
+	// iparam(as bits:          0x01   0x02  0x04   0x08    0x10
+	const char *paramlist[] = {"sta", "ap", "sys", "keep", "down", NULL};
+
+	// i..: 0 - not specified, 1 - specified but unknown, 10.... valid values
+	int icmd=0;
+	int iparam = 0;
+
+	int i=0;
+	while((tok=strsep(&s, " \t")) != NULL) {
+		if ( !strlen(tok) ) continue;
+
+		if (i == 0) {
+			icmd=1;
+			for(int n=0; cmdlist[n]; n++) {
+				if ( !strcasecmp(cmdlist[n],tok)) {
+					icmd=10+n;
+					break;
+				}
+			}
+		} else {
+			int n;
+			for(n=0; paramlist[n]; n++) {
+				if ( !strcasecmp(paramlist[n],tok)) {
+					break; // matched
+				}
+			}
+			if ( paramlist[n]) {
+				iparam |= 1 << n;
+			} else {
+				iparam |=0x100; // control bit: unknown parameter
+			}
+		}
+		i++;
+	}
+
+	if ( icmd >= 10) {
+		// valid cmd, check param
+		if ( iparam & 0x100 ) {
+			// has a at least one invalid parameter
+			icmd = 99;
+		}
+	}
+
+	iparam &= 0xFF; // remove control bits
+
+	switch(icmd) {
+	case 0:
+		// shouldn't happen
+		strlcpy(txt, "missing cmd, "SNC_USAGE, sizeof(txt));
+		break;
+
+	case 10: // reset
+		data_proc_reset(iparam, txt, sizeof(txt));
+		break;
+
+	case 11: // restart
+		data_proc_restart(iparam, txt, sizeof(txt));
+		break;
+
+	case 12: // info
+		data_proc_info(iparam, txt, sizeof(txt));
+		break;
+
+	case 13: // ip
+		data_proc_ip(iparam, txt, sizeof(txt));
+		break;
+
+	case 14:
+	case 15: // help
+		data_proc_help(iparam, txt, sizeof(txt));
+		break;
+
+	case 16:
+		data_proc_appinfo(iparam, txt, sizeof(txt));
+		break;
+
+	case 17:
+		data_proc_ble(iparam, txt, sizeof(txt));
+		break;
+
+	case 99: // param error
+		strlcpy(txt, "invalid parameter, "SNC_USAGE, sizeof(txt));
+		break;
+
+	default:
+		// unknown command
+		strlcpy(txt, "unknown cmd, "SNC_USAGE, sizeof(txt));
+
+	}
+
+	if (tofree)
+		free(tofree);
 
 	ESP_LOGI(TAG, "%s: message sent '%s'", __func__, txt);
 
@@ -99,6 +404,11 @@ static esp_err_t root_get_handler(httpd_req_t *req) {
 		// httpd_resp_set_hdr(req, HTTP_CACHE_CONTROL_HEADER, HTTP_CACHE_CONTROL_DATA);
 		httpd_resp_set_type(req, "text/html");
 		httpd_resp_send(req, (char*)index_html_start, index_html_end - index_html_start);
+
+	} else if (swc_get_url4restart() && strcmp(req->uri, swc_get_url4restart())) {
+		// restart
+		delayed_restart(5);
+		swc_send_message_response(req, "RESTART INITIATED");
 
 	} else {
 		httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "nothing found here\n");

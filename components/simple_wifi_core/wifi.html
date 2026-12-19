@@ -161,6 +161,7 @@
 		const uri4aplist = jsonroot + "ap.json"
 		const uri4status = jsonroot + "status.json"
 		const uri4store  = jsonroot + "store.html"
+		const uri4restart = jsonroot + "restart.html"
 		
 		let jdata={};
 		
@@ -341,8 +342,47 @@
 			    });
 		}
 
+		// ** establish event listener **
+		// ** MAIN 
+		// Start-STA-settings-Button
+		document.getElementById('sta_settings_btn').addEventListener('click', () => {
+			set_mode(1);
+		});
+		// Start-AP-settings-Button
+		document.getElementById('ap_settings_btn').addEventListener('click', () => {
+			set_mode(2);
+			// apply current values
+			document.getElementById('ap_ssid').value = jdata.ap.ssid;
+			document.getElementById('ap_channel').value = jdata.ap.channel;
+		});
+		// close AP button
+		document.getElementById('close_ap_btn').addEventListener('click', () => {
+			const params={topic:"closeap"};
+			const queryString = new URLSearchParams(params).toString();
+			const url=uri4store+'?'+ queryString;
+			store_data(url, "Close AP");
+			set_mode(0);
+		 });
+
+		 // start AP button
+		 document.getElementById('start_ap_btn').addEventListener('click', () => {
+		 	const params={topic:"startap"};
+		 	const queryString = new URLSearchParams(params).toString();
+		 	const url=uri4store+'?'+ queryString;
+		 	store_data(url, "Start AP");
+		 	set_mode(0);
+		  });
+		 
+		// Restart button
+		document.getElementById('restart_btn').addEventListener('click', () => {
+			const url=uri4restart;
+			store_data(url, "Restart");
+			set_mode(0);
+		});
+
+		
+		// ** STA settings
 		// Toggle show/hide password
-		// STA
 		const staPasswordInput = document.getElementById('sta_password');
 		const toggleStaIcon = document.getElementById('toggle_sta_password');
  		toggleStaIcon.addEventListener('click', function () {
@@ -354,8 +394,36 @@
 			  staPasswordInput.type = 'password';
 			  toggleStaIcon.textContent = '\u{1F441}'; // Change icon to indicate visible state
 			}
-		  });
-		// AP  
+		 });
+		 // Save-Button
+		 document.getElementById('sta_save_btn').addEventListener('click', () => {
+		      const ssid = document.getElementById('sta_ssid').value;
+		      const password = document.getElementById('sta_password').value;
+		  	
+		  	if ( password.length >0 && password.length <8) {
+		  		showMessage('The password must be empty or at least 8 characters long');
+		  		return;
+		  	}
+
+		  	const params={topic:"STA", ssid:ssid, pw:password};
+		  	const queryString = new URLSearchParams(params).toString();
+		  	const url=uri4store +'?'+  queryString;
+		  	store_data(url, "Store STA settings");
+		  	
+		  	set_mode(0);
+		 });
+		 // Cancel
+		 document.getElementById('sta_cancel_btn').addEventListener('click', () => {
+		 	set_mode(0);
+		 });
+  
+		// ** AP settings  
+		// AP
+		// Channel  
+		document.getElementById("ap_channel").addEventListener("input", function () {
+		  	this.value = this.value.replace(/[^0-9]/g, ""); // keep digits only
+		});
+		// password
 		const apPasswordInput = document.getElementById('ap_password');
 		const toggleApIcon = document.getElementById('toggle_ap_password');
 		toggleApIcon.addEventListener('click', function () {
@@ -368,31 +436,7 @@
 		    toggleApIcon.textContent = '\u{1F441}'; // Change icon to indicate visible state
 		  }
 		 });
-		    
-		       
-        // STA-Save-Button
-        document.getElementById('sta_save_btn').addEventListener('click', () => {
-            const ssid = document.getElementById('sta_ssid').value;
-            const password = document.getElementById('sta_password').value;
-			
-			if ( password.length >0 && password.length <8) {
-				showMessage('The password must be empty or at least 8 characters long');
-				return;
-			}
-
-			const params={topic:"STA", ssid:ssid, pw:password};
-			const queryString = new URLSearchParams(params).toString();
-			const url=uri4store +'?'+  queryString;
-			store_data(url, "Store STA settings");
-			
-			set_mode(0);
-        });
-
-		document.getElementById("ap_channel").addEventListener("input", function () {
-		  	this.value = this.value.replace(/[^0-9]/g, ""); // keep digits only
-		});
-		
-		// AP-Save-Button
+		// Save-Button
 		document.getElementById('ap_save_btn').addEventListener('click', () => {
 		    const ssid = document.getElementById('ap_ssid').value;
 		    const password = document.getElementById('ap_password').value;
@@ -414,55 +458,12 @@
 			
 			set_mode(0);
 		});
-		
-		// close AP button
-		document.getElementById('close_ap_btn').addEventListener('click', () => {
-			const params={topic:"closeap"};
-			const queryString = new URLSearchParams(params).toString();
-			const url=uri4store+'?'+ queryString;
-			store_data(url, "Close AP");
-			set_mode(0);
-		 });
-
-		 // start AP button
-		 document.getElementById('start_ap_btn').addEventListener('click', () => {
-		 	const params={topic:"startap"};
-		 	const queryString = new URLSearchParams(params).toString();
-		 	const url=uri4store+'?'+ queryString;
-		 	store_data(url, "Start AP");
-		 	set_mode(0);
-		  });
-		 
-		// Restart button
-		document.getElementById('restart_btn').addEventListener('click', () => {
-			const params={topic:"restart"};
-			const queryString = new URLSearchParams(params).toString();
-			const url=uri4store+'?'+ queryString;
-			store_data(url, "Restart");
-			set_mode(0);
-		});
-		 
 		// cancel-Button
-		document.getElementById('sta_cancel_btn').addEventListener('click', () => {
-			set_mode(0);
-		});
 		document.getElementById('ap_cancel_btn').addEventListener('click', () => {
 			set_mode(0);
 		});
-		// STA settings-Button
-		document.getElementById('sta_settings_btn').addEventListener('click', () => {
-			set_mode(1);
-		});
-		// AP settings-Button
-		document.getElementById('ap_settings_btn').addEventListener('click', () => {
-			set_mode(2);
-			const ap_ssid = document.getElementById('ap_ssid');
-			//const ap_password = document.getElementById('ap_password');
-			const ap_channel  = document.getElementById('ap_channel');
-			ap_ssid.value = jdata.ap.ssid;
-			ap_channel.value = jdata.ap.channel;
 
-		});
+		 
         
 		console.log("json names for ap/status/store:" + uri4aplist + "/" + uri4status + "/" + uri4store);
 

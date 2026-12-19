@@ -9,7 +9,7 @@
 #define MAIN_MAIN_H_
 
 #define WITH_SWC 1
-//#define WITH_SNC 1
+#define WITH_SNC 1
 
 #include <stdio.h>
 #include <inttypes.h>
@@ -44,5 +44,6 @@
 
 
 #define HEAP_SIZE_FORMAT "heap_size: free:%"PRIu32" bytes, minimum:%"PRIu32" bytes"
+#define HEAP_SIZE_FORMAT_SHORT "HEAP: free:%"PRIu32", min:%"PRIu32
 #define HEAP_SIZE_VALUES esp_get_free_heap_size(), esp_get_minimum_free_heap_size()
 #endif /* MAIN_MAIN_H_ */

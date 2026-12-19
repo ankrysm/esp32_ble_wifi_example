@@ -30,9 +30,12 @@ typedef enum {
 
 static TimerHandle_t snc_timer_handle[timer_handle_max] = {NULL};
 static SemaphoreHandle_t snc_timer_mutex = NULL;
-static int snc_session_timeout_millies=0;
-static int snc_server_timeout_millies=0;
-static char *device_name = NULL;
+
+static snc_config_t snc_config;
+
+//static int snc_session_timeout_millies=0;
+//static int snc_server_timeout_millies=0;
+//static char *device_name = NULL;
 
 // some protos
 static void snc_session_timer_cb( TimerHandle_t xTimer );
@@ -65,11 +68,11 @@ static void snc_handle_timer(timer_handle_t th_idx, int timer_todo) {
 	TimerCallbackFunction_t timer_cb = NULL;
 	switch(th_idx) {
 	case timer4session:
-		timeout_millies = snc_session_timeout_millies;
+		timeout_millies = snc_config.session_timeout_millies;
 		timer_cb = snc_session_timer_cb;
 		break;
 	case timer4server:
-		timeout_millies = snc_server_timeout_millies;
+		timeout_millies = snc_config.server_timeout_millies;
 		timer_cb = snc_server_timer_cb;
 		break;
 	default:
@@ -107,7 +110,7 @@ static void snc_handle_timer(timer_handle_t th_idx, int timer_todo) {
 		}
 		break;
 	case 2: // stop timer
-		if ( xTimerIsTimerActive(snc_timer_handle[th_idx])) {
+		if ( snc_timer_handle[th_idx] && xTimerIsTimerActive(snc_timer_handle[th_idx])) {
 			xTimerStop(snc_timer_handle[th_idx],  pdMS_TO_TICKS(500));
 		}
 		break;
@@ -187,7 +190,7 @@ static void start_advertising(void) {
     // Set device name
     name = ble_svc_gap_device_name();
     if (name == NULL) {
-        name = device_name ? device_name: "BLE_monkey";
+        name = snc_config.device_name;
     }
     adv_fields.name = (uint8_t *)name;
     adv_fields.name_len = strlen(name);
@@ -421,11 +424,12 @@ static int gap_event_handler(struct ble_gap_event *event, void *arg) {
 // ***********************************************************
 
 static char gatt_data_w_buffer[BLE_MESSAGE_LEN] = {0};
+//static char gatt_data_wr_buffer[BLE_MESSAGE_LEN] = {0};
 static char gatt_data_r_buffer[BLE_MESSAGE_LEN] = {0};
 
 /* Private function declarations */
 static int snc_data_w_chr_access(uint16_t conn_handle, uint16_t attr_handle, struct ble_gatt_access_ctxt *ctxt, void *arg);
-static int snc_data_r_chr_access(uint16_t conn_handle, uint16_t attr_handle, struct ble_gatt_access_ctxt *ctxt, void *arg);
+//static int snc_data_r_chr_access(uint16_t conn_handle, uint16_t attr_handle, struct ble_gatt_access_ctxt *ctxt, void *arg);
 
 /* Data service */
 static const ble_uuid16_t data_svc_uuid = BLE_UUID16_INIT(0x181C); // userdata
@@ -440,17 +444,17 @@ static const ble_uuid128_t data_w_chr_uuid =
 			0xd2, 0x62, 0xce, 0x21);
 
 // "21 CE 62 D2 - 58 E5 - 48 BB - BC 4D - B1 8A 40 BC 29 AB"
-static const ble_uuid128_t data_r_chr_uuid =
-    BLE_UUID128_INIT(
-    		0xAB, 0x29, 0xbc, 0x40, 0x8a, 0xb1,
-			0x4d, 0xbc,
-			0xbb, 0x48,
-			0xe5, 0x58,
-			0xd2, 0x62, 0xce, 0x21);
+//static const ble_uuid128_t data_r_chr_uuid =
+//    BLE_UUID128_INIT(
+//    		0xAB, 0x29, 0xbc, 0x40, 0x8a, 0xb1,
+//			0x4d, 0xbc,
+//			0xbb, 0x48,
+//			0xe5, 0x58,
+//			0xd2, 0x62, 0xce, 0x21);
 
 
 static uint16_t data_w_chr_val_handle;
-static uint16_t data_r_chr_val_handle;
+//static uint16_t data_r_chr_val_handle;
 
 /* GATT services table */
 static const struct ble_gatt_svc_def snc_gatt_svr_svcs[] = {
@@ -459,20 +463,21 @@ static const struct ble_gatt_svc_def snc_gatt_svr_svcs[] = {
 				.type = BLE_GATT_SVC_TYPE_PRIMARY,
 				.uuid = &data_svc_uuid.u,
 				.characteristics = (struct ble_gatt_chr_def[]) {
-					// Data characteristic write
+					// Data characteristic write+read
 					{
 						.uuid = &data_w_chr_uuid.u,
 						.access_cb = snc_data_w_chr_access,
-						.flags = BLE_GATT_CHR_F_WRITE ,
+						.flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_READ,
+						// TODO .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_NOTIFY,
 						.val_handle = &data_w_chr_val_handle
 					},
 					// Data characteristic read
-					{
-						.uuid = &data_r_chr_uuid.u,
-						.flags = BLE_GATT_CHR_F_READ,
-						.access_cb = snc_data_r_chr_access,
-						.val_handle = &data_r_chr_val_handle
-					},
+//					{
+//						.uuid = &data_r_chr_uuid.u,
+//						.flags = BLE_GATT_CHR_F_READ,
+//						.access_cb = snc_data_r_chr_access,
+//						.val_handle = &data_r_chr_val_handle
+//					},
 					{0}
 				},
 		},
@@ -502,7 +507,7 @@ static void gatt_svr_subscribe_cb(struct ble_gap_event *event) {
     }
 
     // Check attribute handle
-    if (event->subscribe.attr_handle == data_r_chr_val_handle) {
+    if (event->subscribe.attr_handle == data_w_chr_val_handle) {
         if (event->subscribe.conn_handle == BLE_HS_CONN_HANDLE_NONE) {
             return;
         }
@@ -513,6 +518,7 @@ static void gatt_svr_subscribe_cb(struct ble_gap_event *event) {
         data_ind_status = event->subscribe.cur_indicate;
     }
 }
+
 
 /**
  * on disconnect:
@@ -525,7 +531,9 @@ static void gatt_svr_reset_subscription(void) {
     data_ind_status = false;
 }
 
-// callback for write access by the client
+/**
+ *  callback for write/read access by the client
+ */
 static int snc_data_w_chr_access(
 		uint16_t conn_handle,
 		uint16_t attr_handle,
@@ -535,7 +543,7 @@ static int snc_data_w_chr_access(
     // Handle access events
     switch (ctxt->op) {
 
-    // Write characteristic event
+    // Write characteristic event - client has written data
     case BLE_GATT_ACCESS_OP_WRITE_CHR:
     	// reset watchdog timer
 		if ( snc_mutex_lock()) {
@@ -570,11 +578,41 @@ static int snc_data_w_chr_access(
     		sz=sizeof(gatt_data_w_buffer)-1;
     	memcpy(gatt_data_w_buffer, ctxt->om->om_data, sz);
 
+		strlcpy(gatt_data_r_buffer, "OK", sizeof(gatt_data_r_buffer));
+
     	if ( data_processing_cb) {
     		return data_processing_cb(gatt_data_w_buffer);
     	}
 
     	return 0;
+
+    case BLE_GATT_ACCESS_OP_READ_CHR:
+    	// read characteristics event - client can read response
+		if ( snc_mutex_lock()) {
+			// reset session timer
+			snc_handle_timer(timer4session, 1);
+			snc_mutex_unlock();
+
+		} else {
+			ESP_LOGE(TAG, "%s: snc_mutex_lock failed!", __func__);
+		}
+
+		ESP_LOGI(TAG, "%s: read message '%s'", __func__, gatt_data_r_buffer);
+
+		// Write the current string as fragments to the response buffer
+
+	    size_t total   = strlen(gatt_data_r_buffer);
+	    uint16_t mtu   = ble_att_mtu(conn_handle);
+	    size_t remaining = total - ctxt->offset;
+	    size_t to_copy   = remaining <= mtu ? remaining : mtu;
+
+	    int rc;
+	    if ((rc=os_mbuf_append(ctxt->om, &gatt_data_r_buffer[ctxt->offset], to_copy)) != 0) {
+	    	ESP_LOGE(TAG, "%s: os_mbuf_append failed, rc=%d", __func__, rc);
+	    	return BLE_ATT_ERR_INSUFFICIENT_RES;
+	    }
+
+		return 0;
 
     // Unknown event
     default:
@@ -588,6 +626,7 @@ error:
     return BLE_ATT_ERR_UNLIKELY;
 }
 
+/*
 // Callback for read access by the client
 static int snc_data_r_chr_access(
 		uint16_t conn_handle,
@@ -637,7 +676,7 @@ error:
 			ctxt->op);
 	return BLE_ATT_ERR_UNLIKELY;
 }
-
+// */
 
 /*
  *  Handle GATT attribute register events
@@ -721,10 +760,10 @@ static int snc_gap_init() {
     ble_svc_gap_init();
 
     // Set GAP device name
-    rc = ble_svc_gap_device_name_set(device_name);
+    rc = ble_svc_gap_device_name_set(snc_config.device_name);
     if (rc != 0) {
         ESP_LOGE(TAG, "failed to set device name to %s, error code: %d",
-                 device_name, rc);
+                 snc_config.device_name, rc);
         return rc;
     }
 
@@ -849,13 +888,13 @@ esp_err_t snc_init(snc_config_t *config) {
     			);
 
     			// init timer
-    			snc_session_timeout_millies = config->session_timeout_millies;
-    			snc_server_timeout_millies = config->server_timeout_millies;
+    			snc_config.session_timeout_millies = config->session_timeout_millies;
+    			snc_config.server_timeout_millies = config->server_timeout_millies;
     			snc_handle_timer(timer4session, 0);
     			snc_handle_timer(timer4server, 0);
     			snc_handle_timer(timer4server, 1); // start it
 
-    			device_name = strdup(config->device_name);
+    			strlcpy(snc_config.device_name, config->device_name, sizeof(snc_config.device_name));
 
     			// NimBLE stack initialization
     			ret = nimble_port_init();
@@ -921,10 +960,11 @@ void snc_cleanup() {
 
 			ESP_ERROR_CHECK_WITHOUT_ABORT(nimble_port_deinit());
 
-			if ( device_name) {
-				free(device_name);
-				device_name = NULL;
-			}
+//			if ( device_name) {
+//				free(device_name);
+//				device_name = NULL;
+//			}
+			memset(&snc_config, 0, sizeof(snc_config));
 			s_snc_service_status &=  ~snc_srv_sts_is_up;
 
 		} else {
@@ -961,3 +1001,25 @@ snc_service_status_t get_snc_status() {
 	return ret;
 }
 
+void get_snc_config(snc_config_t *config) {
+	if (snc_mutex_lock()) {
+		memcpy(config, &snc_config, sizeof(snc_config_t));
+		snc_mutex_unlock();
+	} else {
+		ESP_LOGE(TAG, "%s: snc_mutex_lock failed", __func__);
+	}
+}
+
+void snc_keep_server() {
+	if (snc_mutex_lock()) {
+		snc_config.server_timeout_millies = 0;
+		snc_handle_timer(timer4server, 3); // delete timer
+		snc_mutex_unlock();
+
+	} else {
+		ESP_LOGE(TAG, "%s: snc_mutex_lock failed", __func__);
+	}
+
+	ESP_LOGI(TAG, "%s: finished", __func__);
+
+}

@@ -37,6 +37,8 @@ static cJSON *ap_array = NULL;
 static esp_err_t swc_read_config();
 static esp_err_t swc_store_config();
 
+static char *swc_url_for_restart = NULL;
+
 
 bool x_lock_wifi_connection_data(int delayMillies) {
 
@@ -1340,8 +1342,6 @@ esp_err_t swc_init() {
 	// if the configuration does not exist, create one with default values
 	swc_read_config();
 
-
-
 	// create system resources first before creating main task
 	timer4tasktimer_tick = xTimerCreate(
 			NULL,
@@ -1357,6 +1357,9 @@ esp_err_t swc_init() {
 
     // **** Init configuration ****
 	//rc = set_wifi_connection_data(config);
+	if ( swc_url_for_restart)
+		free(swc_url_for_restart);
+	asprintf(&swc_url_for_restart, "%s%s", swc_data.cfg_sys.jsonroot, "restart.html");
 
 	// reset tasks
 	memset(&swc_data.tasks, 0, sizeof(swc_data.tasks));
@@ -1721,10 +1724,21 @@ static esp_err_t swc_get_handler_ap_status_json(httpd_req_t *req, bool include_a
 	return ESP_OK;
 }
 
-static void timer4restart_cb( TimerHandle_t xTimer ) {
-	ESP_LOGI(TAG, "%s: RESTART timer expired", __func__);
-	esp_restart();
+void swc_send_message_response(httpd_req_t *req, char *msg) {
+	char resptxt[64]={0};
+	snprintf(resptxt, sizeof(resptxt), "{\"msg\":\"%s\"}", msg);
+
+	httpd_resp_set_status(req, HTTPD_200);
+	httpd_resp_set_type(req, HTTPD_TYPE_JSON);
+	httpd_resp_set_hdr(req, HTTP_CACHE_CONTROL_HEADER, HTTP_CACHE_CONTROL_DATA);
+	httpd_resp_set_hdr(req, HTTP_PRAGME_HEADER, HTTP_PRAGME_DATA);
+	httpd_resp_send(req, resptxt, HTTPD_RESP_USE_STRLEN);
 }
+
+//static void timer4restart_cb( TimerHandle_t xTimer ) {
+//	ESP_LOGI(TAG, "%s: RESTART timer expired", __func__);
+//	esp_restart();
+//}
 
 // example:
 // curl 192.168.2.221/'swc_store.html?topic=ap&apchannel=2'
@@ -1805,91 +1819,76 @@ static esp_err_t swc_get_handler_store_html(httpd_req_t *req) {
 
 	char *msg=NULL;
 
-	// TODO for development only
-	if ( ssid && !strcasecmp(ssid,"reset")) {
-		swc_erase_config();
-		ESP_LOGI(TAG,"%s: ssid was for reset, restart device in 1 sec", __func__);
+	if ( topic) {
 
-		TimerHandle_t timer_handle = xTimerCreate(
-				NULL,
-				pdMS_TO_TICKS(1000),
-				pdFALSE, // one shot
-				( void * ) 0,
-				timer4restart_cb
-		);
-		xTimerStart(timer_handle, 0);
-		msg="RESTART for RESET";
-
-	} else {
-		if ( topic) {
-
-			if ( !strcasecmp(topic,"sta")) {
-				if ( ssid ) {
-					// store new connection data and try (re)connect
-					rc = swc_reconfigure_wifi_sta(ssid, pw);
-					ESP_LOGI(TAG, "%s: reconfigure_wifi_sta finished rc=%d(%s)", __func__, rc, esp_err_to_name(rc));
-					msg = rc == ESP_OK ? "SUCCESS" : "FAILED";
-				} else {
-					msg = "MISSING SSID";
-				}
-
-			} else if ( !strcasecmp(topic,"ap")) {
-				do {
-					int nApChannel = atoi(NVL(apchannel,"0"));
-					if ( nApChannel < 1 || nApChannel > 14) {
-						msg = "WRONG AP CHANNEL";
-						break;
-					}
-					if ( !apssid && !appw) {
-						msg = "MISSING AP SSID/PW";
-						break;
-					}
-					rc = swc_reconfigure_wifi_ap(apssid, appw, nApChannel);
-					msg =rc == ESP_OK ? "SUCCESS" : "FAILED";
-				} while(0);
-
-			} else if ( !strcasecmp(topic,"closeap")) {
-				swc_trigger_new_mode("STA");
-				ESP_LOGI(TAG, "%s: trigger_new_mode 'STA' done", __func__);
-				msg = "CLOSE AP TRIGGERED";
-
-			} else if ( !strcasecmp(topic,"startap")) {
-				swc_trigger_new_mode("APSTA");
-				ESP_LOGI(TAG, "%s: trigger_new_mode 'APSTA' done", __func__);
-				msg = "START AP TRIGGERED";
-
-			} else if ( !strcasecmp(topic,"restart")) {
-				TimerHandle_t timer_handle = xTimerCreate(
-						NULL,
-						pdMS_TO_TICKS(5000),
-						pdFALSE, // one shot
-						( void * ) 0,
-						timer4restart_cb
-				);
-				xTimerStart(timer_handle, 0);
-				msg = "RESTART REQUESTED";
-
-
+		if ( !strcasecmp(topic,"sta")) {
+			if ( ssid ) {
+				// store new connection data and try (re)connect
+				rc = swc_reconfigure_wifi_sta(ssid, pw);
+				ESP_LOGI(TAG, "%s: reconfigure_wifi_sta finished rc=%d(%s)", __func__, rc, esp_err_to_name(rc));
+				msg = rc == ESP_OK ? "SUCCESS" : "FAILED";
 			} else {
-				msg = "UNEXPECTED TOPIC";
-
+				msg = "MISSING SSID";
 			}
 
+		} else if ( !strcasecmp(topic,"ap")) {
+			do {
+				int nApChannel = atoi(NVL(apchannel,"0"));
+				if ( nApChannel < 1 || nApChannel > 14) {
+					msg = "WRONG AP CHANNEL";
+					break;
+				}
+				if ( !apssid && !appw) {
+					msg = "MISSING AP SSID/PW";
+					break;
+				}
+				rc = swc_reconfigure_wifi_ap(apssid, appw, nApChannel);
+				msg =rc == ESP_OK ? "SUCCESS" : "FAILED";
+			} while(0);
+
+		} else if ( !strcasecmp(topic,"closeap")) {
+			swc_trigger_new_mode("STA");
+			ESP_LOGI(TAG, "%s: trigger_new_mode 'STA' done", __func__);
+			msg = "CLOSE AP TRIGGERED";
+
+		} else if ( !strcasecmp(topic,"startap")) {
+			swc_trigger_new_mode("APSTA");
+			ESP_LOGI(TAG, "%s: trigger_new_mode 'APSTA' done", __func__);
+			msg = "START AP TRIGGERED";
+
+//		} else if ( !strcasecmp(topic,"restart")) {
+//			TimerHandle_t timer_handle = xTimerCreate(
+//					NULL,
+//					pdMS_TO_TICKS(5000),
+//					pdFALSE, // one shot
+//					( void * ) 0,
+//					timer4restart_cb
+//			);
+//			xTimerStart(timer_handle, 0);
+//			msg = "RESTART REQUESTED";
+//
+
 		} else {
-			msg = "MISSING TOPIC";
+			msg = "UNEXPECTED TOPIC";
 
 		}
+
+	} else {
+		msg = "MISSING TOPIC";
+
 	}
+
 	ESP_LOGI(TAG, "%s: response:'%s'", __func__, msg);
 
-	char resptxt[64]={0};
-	snprintf(resptxt, sizeof(resptxt), "{\"msg\":\"%s\"}", msg);
+//	char resptxt[64]={0};
+//	snprintf(resptxt, sizeof(resptxt), "{\"msg\":\"%s\"}", msg);
 
-	httpd_resp_set_status(req, HTTPD_200);
-	httpd_resp_set_type(req, HTTPD_TYPE_JSON);
-	httpd_resp_set_hdr(req, HTTP_CACHE_CONTROL_HEADER, HTTP_CACHE_CONTROL_DATA);
-	httpd_resp_set_hdr(req, HTTP_PRAGME_HEADER, HTTP_PRAGME_DATA);
-	httpd_resp_send(req, resptxt, HTTPD_RESP_USE_STRLEN);
+//	httpd_resp_set_status(req, HTTPD_200);
+//	httpd_resp_set_type(req, HTTPD_TYPE_JSON);
+//	httpd_resp_set_hdr(req, HTTP_CACHE_CONTROL_HEADER, HTTP_CACHE_CONTROL_DATA);
+//	httpd_resp_set_hdr(req, HTTP_PRAGME_HEADER, HTTP_PRAGME_DATA);
+//	httpd_resp_send(req, resptxt, HTTPD_RESP_USE_STRLEN);
+	swc_send_message_response(req, msg);
 
 	// free memory
 	if ( topic)
@@ -2019,18 +2018,69 @@ esp_err_t swc_erase_config() {
 
 	return ESP_OK;
 }
+
+esp_err_t swc_erase_blob(swc_storage_name_t swc_storage_name) {
+	nvs_handle handle;
+	esp_err_t rc;
+
+	rc = nvs_open(SWC_STORAGE_NAME_SPACE, NVS_READWRITE, &handle);
+
+	if (rc != ESP_OK) {
+		ESP_LOGE(TAG, "%s: nvs_open failed, namespace:'%s', rc:%d(%s)"
+				, __func__
+				, SWC_STORAGE_NAME_SPACE
+				, rc, esp_err_to_name(rc)
+		);
+		return rc;
+	}
+
+	char *name;
+	int cnt=0;
+	if ( swc_storage_name & swc_storage_cfg_ap ) {
+		name = SWC_STORAGE_NAME__CFG_AP;
+		rc = nvs_erase_key(handle, name);
+		ESP_LOGI(TAG, "%s: erase blob %s/%s, rc=%d(%s)", __func__, SWC_STORAGE_NAME_SPACE, name, rc, esp_err_to_name(rc));
+		cnt++;
+	}
+	if ( swc_storage_name & swc_storage_cfg_sta ) {
+		name = SWC_STORAGE_NAME__CFG_STA;
+		rc = nvs_erase_key(handle, name);
+		ESP_LOGI(TAG, "%s: erase blob %s/%s, rc=%d(%s)", __func__, SWC_STORAGE_NAME_SPACE, name, rc, esp_err_to_name(rc));
+		cnt++;
+	}
+	if ( swc_storage_name & swc_storage_cfg_sys ) {
+		name = SWC_STORAGE_NAME__CFG_SYS;
+		rc = nvs_erase_key(handle, name);
+		ESP_LOGI(TAG, "%s: erase blob %s/%s, rc=%d(%s)", __func__, SWC_STORAGE_NAME_SPACE, name, rc, esp_err_to_name(rc));
+		cnt++;
+	}
+	nvs_close(handle);
+
+	ESP_LOGI(TAG, "%s: erase %d blobs from namespace %s done", __func__, cnt, SWC_STORAGE_NAME_SPACE);
+
+	return ESP_OK;
+
+}
+
 /**
  * retrieve an item
  * return
  *    true - data retrieved from storage
  *    false - data not found or size doesn't match, keep content
  */
-static bool swc_read_config_blob(nvs_handle handle, char *name, void *dest, size_t sz_dest) {
-	esp_err_t rc = ESP_OK;
+static bool swc_read_config_blob(nvs_handle handle, swc_storage_name_t swc_storage_name, void *dest, size_t sz_dest) {
+	esp_err_t rc = ESP_FAIL;
+	bool res = false;
 
 	size_t sz = 0;
 
+	char *name = SWC_STORAGE_NAME(swc_storage_name);
+
 	do {
+		if ( !name ) {
+			ESP_LOGW(TAG, "%s: unexpected swc_storage_name:%d", __func__, swc_storage_name);
+			break;
+		}
 		rc = nvs_get_blob(handle, name, NULL, &sz);
 		if ( rc != ESP_OK) {
 			ESP_LOGW(TAG, "%s: item:'%s', not found", __func__, name);
@@ -2049,10 +2099,11 @@ static bool swc_read_config_blob(nvs_handle handle, char *name, void *dest, size
 		}
 
 		ESP_LOGI(TAG, "%s: item:'%s', successfully retrieved", __func__, name);
+		res = true;
 
 	} while(0);
 
-	return rc == ESP_OK ? true : false;
+	return res;
 }
 
 
@@ -2062,14 +2113,19 @@ static bool swc_read_config_blob(nvs_handle handle, char *name, void *dest, size
  *   true - content changed and saved
  *   false - no changes or error
  */
-static bool swc_store_config_blob(nvs_handle handle, char *name, void *blob, size_t sz_blob) {
+static bool swc_store_config_blob(nvs_handle handle, swc_storage_name_t swc_storage_name, void *blob, size_t sz_blob) {
 	esp_err_t rc = ESP_OK;
 	bool res = false;
 
 	void *ptr=calloc(sz_blob, sizeof(char));
+	char *name = SWC_STORAGE_NAME(swc_storage_name);
 
 	do {
-		bool res = swc_read_config_blob(handle, name, ptr, sz_blob);
+		if ( !name ) {
+			ESP_LOGW(TAG, "%s: unexpected swc_storage_name:%d", __func__, swc_storage_name);
+			break;
+		}
+		bool res = swc_read_config_blob(handle, swc_storage_name, ptr, sz_blob);
 		if (res) {
 			// item exists
 			if ( !memcmp(ptr, blob, sz_blob)) {
@@ -2119,9 +2175,9 @@ static esp_err_t swc_store_config() {
 	}
 
 	// store config as blobs
-	nvs_commit_needed |= swc_store_config_blob(handle, SWC_STORAGE_NAME_CFG_AP,  &swc_data.cfg_ap,  sizeof(swc_data.cfg_ap));
-	nvs_commit_needed |= swc_store_config_blob(handle, SWC_STORAGE_NAME_CFG_STA, &swc_data.cfg_sta, sizeof(swc_data.cfg_sta));
-	nvs_commit_needed |= swc_store_config_blob(handle, SWC_STORAGE_NAME_CFG_SYS, &swc_data.cfg_sys, sizeof(swc_data.cfg_sys));
+	nvs_commit_needed |= swc_store_config_blob(handle, swc_storage_cfg_ap,  &swc_data.cfg_ap,  sizeof(swc_data.cfg_ap));
+	nvs_commit_needed |= swc_store_config_blob(handle, swc_storage_cfg_sta, &swc_data.cfg_sta, sizeof(swc_data.cfg_sta));
+	nvs_commit_needed |= swc_store_config_blob(handle, swc_storage_cfg_sys, &swc_data.cfg_sys, sizeof(swc_data.cfg_sys));
 
 	if (nvs_commit_needed) {
 		nvs_commit(handle);
@@ -2167,7 +2223,7 @@ static esp_err_t swc_read_config() {
 			.ap_bandwidth = DEFAULT_AP_BANDWIDTH,
 			.max_connection = DEFAULT_AP_MAX_CONNECTIONS,
 	};
-	if (!swc_read_config_blob(handle, SWC_STORAGE_NAME_CFG_AP, &cfg_ap, sizeof(cfg_ap))) {
+	if (!swc_read_config_blob(handle, swc_storage_cfg_ap, &cfg_ap, sizeof(cfg_ap))) {
 		storage |= store_ap;
 	}
 
@@ -2178,7 +2234,7 @@ static esp_err_t swc_read_config() {
 			.max_connect_retries = DEFAULT_STA_MAX_CONNECT_RETRIES,
 			.max_failure_retry_cnt = DEFAULT_STA_MAX_FAILURE_RETRY_CNT,
 	};
-	if (!swc_read_config_blob(handle, SWC_STORAGE_NAME_CFG_STA, &cfg_sta, sizeof(cfg_sta))) {
+	if (!swc_read_config_blob(handle, swc_storage_cfg_sta, &cfg_sta, sizeof(cfg_sta))) {
 		storage |= store_sta;
 	}
 
@@ -2187,7 +2243,7 @@ static esp_err_t swc_read_config() {
 			.url = DEFAULT_SWC_URL,
 			.jsonroot = DEFAULT_JSON_ROOT,
 	};
-	if (!swc_read_config_blob(handle, SWC_STORAGE_NAME_CFG_SYS, &cfg_sys, sizeof(cfg_sys))) {
+	if (!swc_read_config_blob(handle, swc_storage_cfg_sys, &cfg_sys, sizeof(cfg_sys))) {
 		storage |= store_sys;
 	}
 
@@ -2209,16 +2265,16 @@ static esp_err_t swc_read_config() {
 
 		if ( storage & store_ap) {
 			ESP_LOGI(TAG, "%s: storage AP needed", __func__);
-			rc = nvs_set_blob(handle, SWC_STORAGE_NAME_CFG_AP, &cfg_ap, sizeof(cfg_ap));
+			rc = nvs_set_blob(handle, SWC_STORAGE_NAME__CFG_AP, &cfg_ap, sizeof(cfg_ap));
 
 		}
 		if ( storage & store_sta) {
 			ESP_LOGI(TAG, "%s: storage STA needed", __func__);
-			rc = nvs_set_blob(handle, SWC_STORAGE_NAME_CFG_STA, &cfg_sta, sizeof(cfg_sta));
+			rc = nvs_set_blob(handle, SWC_STORAGE_NAME__CFG_STA, &cfg_sta, sizeof(cfg_sta));
 		}
 		if ( storage & store_sys) {
 			ESP_LOGI(TAG, "%s: storage SYS needed", __func__);
-			rc = nvs_set_blob(handle, SWC_STORAGE_NAME_CFG_SYS, &cfg_sys, sizeof(cfg_sys));
+			rc = nvs_set_blob(handle, SWC_STORAGE_NAME__CFG_SYS, &cfg_sys, sizeof(cfg_sys));
 		}
 
 		rc = nvs_commit(handle);
@@ -2252,4 +2308,8 @@ static esp_err_t swc_read_config() {
 
 	return ESP_OK;
 
+}
+
+char *swc_get_url4restart() {
+	return swc_url_for_restart;
 }

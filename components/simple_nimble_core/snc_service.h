@@ -67,9 +67,11 @@ typedef struct snc_config {
 /* Prototypes */
 esp_err_t snc_init(snc_config_t *config);
 void snc_cleanup();
-//bool is_snc_up();
-snc_service_status_t get_snc_status();
+
 void snc_send_string_to_client(const char *str);
 
+void get_snc_config(snc_config_t *config);
+snc_service_status_t get_snc_status();
+void snc_keep_server();
 
 #endif /* COMPONENTS_SIMPLE_NIMBLE_CORE_SNC_SERVICE_H_ */

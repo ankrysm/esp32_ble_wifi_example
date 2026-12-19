@@ -54,7 +54,7 @@
 #define WPA2_MINIMUM_PASSWORD_LENGTH 8
 
 #define LEN_SWC_URL 64
-#define LEN_SWC_JSON_ROOT 64
+#define LEN_SWC_JSON_ROOT 32
 
 #define HTTP_URL_SWC_ROOT "/"
 
@@ -65,17 +65,32 @@
 
 
 #define SWC_STORAGE_NAME_SPACE   "SimpleWifiCore"
-#define SWC_STORAGE_NAME_CFG_AP  "CFG-AP"
-#define SWC_STORAGE_NAME_CFG_STA "CFG-STA"
-#define SWC_STORAGE_NAME_CFG_SYS "CFG-SYS"
+#define SWC_STORAGE_NAME__CFG_AP  "CFG-AP"
+#define SWC_STORAGE_NAME__CFG_STA "CFG-STA"
+#define SWC_STORAGE_NAME__CFG_SYS "CFG-SYS"
 
+typedef enum {
+	swc_storage_none    = 0x0000,
+	swc_storage_cfg_ap  = 0x0001,
+	swc_storage_cfg_sta = 0x0002,
+	swc_storage_cfg_sys = 0x0004,
+} swc_storage_name_t;
+
+#define SWC_STORAGE_NAME(x) ({ \
+	char *__ret = \
+	x == swc_storage_cfg_ap ? SWC_STORAGE_NAME__CFG_AP : \
+	x == swc_storage_cfg_sta ? SWC_STORAGE_NAME__CFG_STA : \
+	x == swc_storage_cfg_sys ? SWC_STORAGE_NAME__CFG_SYS : \
+	 NULL; \
+	__ret; \
+})
 
 #define DEFAULT_AP_IP						"10.10.10.1"
 #define DEFAULT_AP_GATEWAY					DEFAULT_AP_IP
 #define DEFAULT_AP_NETMASK					"255.255.255.0"
 #define DEFAULT_AP_MAX_CONNECTIONS		 	5
 #define DEFAULT_AP_BEACON_INTERVAL 			100
-#define DEFAULT_AP_CHANNEL 					7
+#define DEFAULT_AP_CHANNEL 					1
 #define DEFAULT_AP_SSID                     "donkey"
 #define DEFAULT_AP_PASSWORD                 "donkeypw"
 #define DEFAULT_AP_BANDWIDTH                WIFI_BW20
@@ -304,6 +319,9 @@ cJSON* swc_get_ap_list_json();
 bool swc_get_handler(httpd_req_t *req);
 
 esp_err_t swc_erase_config();
+esp_err_t swc_erase_blob(swc_storage_name_t swc_storage_name);
+char *swc_get_url4restart();
+void swc_send_message_response(httpd_req_t *req, char *msg);
 
 
 #endif /* SIMPLE_WIFI_CORE_SWC_SERVICE_H_ */

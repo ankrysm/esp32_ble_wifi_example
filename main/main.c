@@ -62,10 +62,13 @@ void delayed_restart(int sec) {
 
 static void data_proc_reset(int iparam, char *txt, size_t sz_txt) {
 	swc_storage_name_t p = 0;
-	if (!iparam) {
-		// not specified - all
-		p = swc_storage_cfg_ap | swc_storage_cfg_sta | swc_storage_cfg_sys;
-	} else {
+	do {
+		if (!iparam) {
+			// not specified - missing it
+			//p = swc_storage_cfg_ap | swc_storage_cfg_sta | swc_storage_cfg_sys;
+			strlcpy(txt, "failed: missing parameter.", sz_txt);
+			break;
+		}
 		if (iparam & 0x01) {
 			// STA
 			p |= swc_storage_cfg_sta;
@@ -78,15 +81,23 @@ static void data_proc_reset(int iparam, char *txt, size_t sz_txt) {
 			// SYS
 			p = swc_storage_cfg_sys;
 		}
-	}
 
-	esp_err_t rc = swc_erase_blob(p);
-	if ( rc == ESP_OK ) {
+		if ( !p ) {
+			strlcpy(txt, "failed: wrong parameter.", sz_txt);
+			break;
+		}
+
+		esp_err_t rc = swc_erase_blob(p);
+		if ( rc != ESP_OK ) {
+			snprintf(txt, sz_txt, "Reset failed: %s", esp_err_to_name(rc));
+			break;
+		}
+
+		// initiate restart
 		delayed_restart(20); // need a little more time
 		strlcpy(txt, "Reset done. Restart initiated.", sz_txt);
-	}  else {
-		snprintf(txt, sz_txt, "reset failed: %s", esp_err_to_name(rc));
-	}
+	} while(0);
+
 }
 
 static void data_proc_restart(int iparam, char *txt, size_t sz_txt) {
@@ -251,114 +262,140 @@ static void data_proc_help(int iparam, char *txt, size_t sz_txt) {
  *   ble [keep|down] - BLE settings
  *   h,help - help
  */
-int data_proc_cb(const char *data) {
-	ESP_LOGI(TAG, "%s: received data '%s'", __func__, data?data:"");
+int data_proc_cb(snc_callback_todo_t todo, const char *data) {
+	ESP_LOGI(TAG, "%s: received data, todo:%d, data:'%s'", __func__, todo, NVL(data,""));
 
+	if ( todo == snc_cb_connected) {
+		ESP_LOGI(TAG, "%s: connected", __func__);
 
-	char *s, *tofree, *tok;
-	s = tofree = strdup(data);
-	tok = NULL;
+	} else if ( todo == snc_cb_disconnected) {
+		ESP_LOGI(TAG, "%s: disconnected", __func__);
 
-	char txt[BLE_MESSAGE_LEN] = {0};
+	} else if ( todo == snc_cb_data_received) {
 
-	// icmd:                  10       11         12      13    14      15  16     17
-	const char *cmdlist[] = {"reset", "restart", "info", "ip", "help", "h", "app", "ble", NULL};
-	// iparam(as bits:          0x01   0x02  0x04   0x08    0x10
-	const char *paramlist[] = {"sta", "ap", "sys", "keep", "down", NULL};
+		char *s, *tofree, *tok;
+		s = tofree = strdup(data);
+		tok = NULL;
 
-	// i..: 0 - not specified, 1 - specified but unknown, 10.... valid values
-	int icmd=0;
-	int iparam = 0;
+		char txt[BLE_MESSAGE_LEN] = {0};
 
-	int i=0;
-	while((tok=strsep(&s, " \t")) != NULL) {
-		if ( !strlen(tok) ) continue;
+		// icmd:                  10       11         12      13    14      15  16     17
+		const char *cmdlist[] = {"reset", "restart", "info", "ip", "help", "h", "app", "ble", NULL};
+		// iparam(as bits:          0x01   0x02  0x04   0x08    0x10   0x20
+		const char *paramlist[] = {"sta", "ap", "sys", "keep", "down", "all", NULL};
 
-		if (i == 0) {
-			icmd=1;
-			for(int n=0; cmdlist[n]; n++) {
-				if ( !strcasecmp(cmdlist[n],tok)) {
-					icmd=10+n;
-					break;
+		// i..: 0 - not specified, 1 - specified but unknown, 10.... valid values
+
+		enum e_data_proc_icmd {
+			icmd_not_specified = 0,
+			icmd_unknwon       = 1,
+			icmd_param_error   = 2,
+			icmd_base          = 10,
+		};
+
+		enum e_data_proc_parameter_bits {
+			// controlbits
+			bit4nothing           = 0x00000,
+			bit4unknown_parameter = 0x10000,
+			bit4parameter_mask    = 0x0FFFF,
+		};
+
+		uint16_t icmd=icmd_not_specified;
+		uint16_t iparam = bit4nothing;
+
+		int i=0;
+		while((tok=strsep(&s, " \t")) != NULL) {
+			if ( !strlen(tok) ) continue;
+
+			if (i == 0) {
+				icmd=1;
+				for(int n=0; cmdlist[n]; n++) {
+					if ( !strcasecmp(cmdlist[n],tok)) {
+						icmd = icmd_base + n;
+						break;
+					}
 				}
-			}
-		} else {
-			int n;
-			for(n=0; paramlist[n]; n++) {
-				if ( !strcasecmp(paramlist[n],tok)) {
-					break; // matched
-				}
-			}
-			if ( paramlist[n]) {
-				iparam |= 1 << n;
 			} else {
-				iparam |=0x100; // control bit: unknown parameter
+				int n;
+				for(n=0; paramlist[n]; n++) {
+					if ( !strcasecmp(paramlist[n],tok)) {
+						break; // matched
+					}
+				}
+				if ( paramlist[n]) {
+					iparam |= 1 << n;
+				} else {
+					iparam |= bit4unknown_parameter; // control bit: unknown parameter
+				}
+			}
+			i++;
+		}
+
+		if ( icmd >= icmd_base) {
+			// valid cmd, check param
+			if ( iparam & bit4unknown_parameter ) {
+				// has a at least one invalid parameter
+				icmd = icmd_param_error;
 			}
 		}
-		i++;
-	}
 
-	if ( icmd >= 10) {
-		// valid cmd, check param
-		if ( iparam & 0x100 ) {
-			// has a at least one invalid parameter
-			icmd = 99;
+		iparam &= bit4parameter_mask; // remove control bits
+
+		switch(icmd) {
+		case icmd_not_specified:
+			// shouldn't happen
+			strlcpy(txt, "missing cmd, "SNC_USAGE, sizeof(txt));
+			break;
+
+		case icmd_base + 0: // reset
+			data_proc_reset(iparam, txt, sizeof(txt));
+			break;
+
+		case icmd_base + 1: // restart
+			data_proc_restart(iparam, txt, sizeof(txt));
+			break;
+
+		case icmd_base + 2: // info
+			data_proc_info(iparam, txt, sizeof(txt));
+			break;
+
+		case icmd_base + 3: // ip
+			data_proc_ip(iparam, txt, sizeof(txt));
+			break;
+
+		case icmd_base + 4:
+		case icmd_base + 5: // help
+			data_proc_help(iparam, txt, sizeof(txt));
+			break;
+
+		case icmd_base + 6:
+			data_proc_appinfo(iparam, txt, sizeof(txt));
+			break;
+
+		case icmd_base + 7:
+			data_proc_ble(iparam, txt, sizeof(txt));
+			break;
+
+		case icmd_param_error: // param error
+			strlcpy(txt, "invalid parameter, "SNC_USAGE, sizeof(txt));
+			break;
+
+		default:
+			// unknown command
+			strlcpy(txt, "unknown cmd, "SNC_USAGE, sizeof(txt));
+
 		}
+
+		if (tofree)
+			free(tofree);
+
+		ESP_LOGI(TAG, "%s: message sent '%s'", __func__, txt);
+
+		snc_send_string_to_client(txt);
+
+	} else {
+		ESP_LOGE(TAG,"%s: unexpected todo:%d", __func__, todo);
 	}
-
-	iparam &= 0xFF; // remove control bits
-
-	switch(icmd) {
-	case 0:
-		// shouldn't happen
-		strlcpy(txt, "missing cmd, "SNC_USAGE, sizeof(txt));
-		break;
-
-	case 10: // reset
-		data_proc_reset(iparam, txt, sizeof(txt));
-		break;
-
-	case 11: // restart
-		data_proc_restart(iparam, txt, sizeof(txt));
-		break;
-
-	case 12: // info
-		data_proc_info(iparam, txt, sizeof(txt));
-		break;
-
-	case 13: // ip
-		data_proc_ip(iparam, txt, sizeof(txt));
-		break;
-
-	case 14:
-	case 15: // help
-		data_proc_help(iparam, txt, sizeof(txt));
-		break;
-
-	case 16:
-		data_proc_appinfo(iparam, txt, sizeof(txt));
-		break;
-
-	case 17:
-		data_proc_ble(iparam, txt, sizeof(txt));
-		break;
-
-	case 99: // param error
-		strlcpy(txt, "invalid parameter, "SNC_USAGE, sizeof(txt));
-		break;
-
-	default:
-		// unknown command
-		strlcpy(txt, "unknown cmd, "SNC_USAGE, sizeof(txt));
-
-	}
-
-	if (tofree)
-		free(tofree);
-
-	ESP_LOGI(TAG, "%s: message sent '%s'", __func__, txt);
-
-	snc_send_string_to_client(txt);
 
 	return 0;
 }

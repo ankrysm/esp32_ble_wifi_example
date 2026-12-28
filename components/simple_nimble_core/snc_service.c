@@ -316,6 +316,11 @@ static int gap_event_handler(struct ble_gap_event *event, void *arg) {
                 snc_handle_timer(timer4server, 2);
 
     			snc_mutex_unlock();
+
+    	    	if ( data_processing_cb) {
+    	    		return data_processing_cb(snc_cb_connected, NULL);
+    	    	}
+
     		} else {
     			ESP_LOGE(TAG, "%s: snc_mutex_lock failed!", __func__);
     		}
@@ -340,18 +345,23 @@ static int gap_event_handler(struct ble_gap_event *event, void *arg) {
         // Restart advertising
         start_advertising();
 
-		if ( snc_mutex_lock()) {
-			// reset connection handler
-	        conn_handle = BLE_HS_CONN_HANDLE_NONE;
-            s_snc_service_status &= ~snc_srv_sts_connected;
+        if ( snc_mutex_lock()) {
+        	// reset connection handler
+        	conn_handle = BLE_HS_CONN_HANDLE_NONE;
+        	s_snc_service_status &= ~snc_srv_sts_connected;
 
-            // start server timer
-            snc_handle_timer(timer4server, 1);
+        	// start server timer
+        	snc_handle_timer(timer4server, 1);
 
-			snc_mutex_unlock();
-		} else {
-			ESP_LOGE(TAG, "%s: snc_mutex_lock failed!", __func__);
-		}
+        	snc_mutex_unlock();
+
+        	if ( data_processing_cb) {
+        		return data_processing_cb(snc_cb_disconnected, NULL);
+        	}
+
+        } else {
+        	ESP_LOGE(TAG, "%s: snc_mutex_lock failed!", __func__);
+        }
 
         return rc;
 
@@ -468,7 +478,8 @@ static const struct ble_gatt_svc_def snc_gatt_svr_svcs[] = {
 						.uuid = &data_w_chr_uuid.u,
 						.access_cb = snc_data_w_chr_access,
 						.flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_READ,
-						// TODO .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_NOTIFY,
+						// TODO
+						//.flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_NOTIFY,
 						.val_handle = &data_w_chr_val_handle
 					},
 					// Data characteristic read
@@ -581,7 +592,7 @@ static int snc_data_w_chr_access(
 		strlcpy(gatt_data_r_buffer, "OK", sizeof(gatt_data_r_buffer));
 
     	if ( data_processing_cb) {
-    		return data_processing_cb(gatt_data_w_buffer);
+    		return data_processing_cb(snc_cb_data_received, gatt_data_w_buffer);
     	}
 
     	return 0;

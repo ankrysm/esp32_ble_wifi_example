@@ -53,7 +53,13 @@ typedef enum {
 	snc_srv_sts_connected =0x0002,
 } snc_service_status_t;
 
-typedef int (*data_processing)(const char *data);
+typedef enum {
+	snc_cb_connected,
+	snc_cb_disconnected,
+	snc_cb_data_received,
+} snc_callback_todo_t;
+
+typedef int (*data_processing)(snc_callback_todo_t todo, const char *data);
 
 typedef struct snc_config {
 	data_processing callback;

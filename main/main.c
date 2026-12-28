@@ -58,8 +58,6 @@ void delayed_restart(int sec) {
 
 #ifdef WITH_SNC
 
-//static int snc_cnt=0;
-
 #define SNC_USAGE "usage <cmd [param]>, cmd:reset,restart,info,ip,app,ble,help,h. Optional param:ap,sta,sys,keep,down"
 
 static void data_proc_reset(int iparam, char *txt, size_t sz_txt) {
@@ -84,7 +82,8 @@ static void data_proc_reset(int iparam, char *txt, size_t sz_txt) {
 
 	esp_err_t rc = swc_erase_blob(p);
 	if ( rc == ESP_OK ) {
-		strlcpy(txt, "Done.", sz_txt);
+		delayed_restart(20); // need a little more time
+		strlcpy(txt, "Reset done. Restart initiated.", sz_txt);
 	}  else {
 		snprintf(txt, sz_txt, "reset failed: %s", esp_err_to_name(rc));
 	}

@@ -971,10 +971,6 @@ void snc_cleanup() {
 
 			ESP_ERROR_CHECK_WITHOUT_ABORT(nimble_port_deinit());
 
-//			if ( device_name) {
-//				free(device_name);
-//				device_name = NULL;
-//			}
 			memset(&snc_config, 0, sizeof(snc_config));
 			s_snc_service_status &=  ~snc_srv_sts_is_up;
 

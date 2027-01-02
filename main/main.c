@@ -144,7 +144,7 @@ static void data_proc_info(int iparam, char *txt, size_t sz_txt) {
 		snprintf(ltxt, sizeof(ltxt),"%sSYS: host:%s jr:%s "
 				, tz
 				, swc_data.cfg_sys.hostname
-				, swc_data.cfg_sys.jsonroot
+				, swc_data.cfg_sys.prefix
 		);
 		strlcat(txt, ltxt, sz_txt);
 		snprintf(ltxt, sizeof(ltxt),HEAP_SIZE_FORMAT_SHORT
@@ -207,7 +207,7 @@ static void data_proc_appinfo(int iparam, char *txt, size_t sz_txt) {
 	);
 }
 
-static void timer4shutsown_ble_cb( TimerHandle_t xTimer ) {
+static void timer4shutdown_ble_cb( TimerHandle_t xTimer ) {
 	ESP_LOGI(TAG, "%s: timer expired", __func__);
 	snc_cleanup();
 }
@@ -234,7 +234,7 @@ static void data_proc_ble(int iparam, char *txt, size_t sz_txt) {
 				pdMS_TO_TICKS(20 * 1000),
 				pdFALSE, // one shot
 				( void * ) 0,
-				timer4shutsown_ble_cb
+				timer4shutdown_ble_cb
 		);
 		xTimerStart(timer_handle, 0);
 		info =", shutdown triggered";
@@ -419,10 +419,25 @@ static int count =0;
 // Handler für GET-Anfragen auf die Hauptseite ( root / )
 static esp_err_t root_get_handler(httpd_req_t *req) {
 	count++;
+
+	ESP_LOGI(TAG, "%s: uri '%s' called, count=%d, check for SWC", __func__, req->uri, count);
+
+//	ESP_LOGI(TAG,"%s: response with main page", __func__);
+
+	// httpd_resp_set_hdr(req, HTTP_CACHE_CONTROL_HEADER, HTTP_CACHE_CONTROL_DATA);
+//	httpd_resp_set_type(req, "text/html");
+//	httpd_resp_send(req, (char*)index_html_start, index_html_end - index_html_start);
+
+	// *
+	if ( swc_get_handler(req)) {
+		//  was for simple wifi core, check this first to hide login details
+		return ESP_OK;
+	}
+
 	ESP_LOGI(TAG, "%s: uri '%s' called, count=%d", __func__, req->uri, count);
 
-
-	if(strcmp(req->uri, HTTP_URL_FAVICON) == 0){
+	if ( strcmp(req->uri, HTTP_URL_FAVICON) == 0){
+		ESP_LOGI(TAG,"%s: favicon requested", __func__);
 		const size_t favicon_size = favicon_ico_end - favicon_ico_start;
 
 		// Set content type for ICO files
@@ -431,25 +446,25 @@ static esp_err_t root_get_handler(httpd_req_t *req) {
 		// Send the binary data
 		httpd_resp_send(req, (const char *)favicon_ico_start, favicon_size);
 
-	} else if ( swc_get_handler(req)) {
-		//  was for simple wifi core
-
 	} else if( strcmp(req->uri, HTTP_URL_ROOT) == 0 || strcmp(req->uri, HTTP_URL_MAIN) == 0){
-
 		// main page
+		ESP_LOGI(TAG,"%s: main page requested", __func__);
+
 		// httpd_resp_set_hdr(req, HTTP_CACHE_CONTROL_HEADER, HTTP_CACHE_CONTROL_DATA);
 		httpd_resp_set_type(req, "text/html");
 		httpd_resp_send(req, (char*)index_html_start, index_html_end - index_html_start);
 
-	} else if (swc_get_url4restart() && strcmp(req->uri, swc_get_url4restart())) {
+	} else if (swc_get_url4restart() && strcmp(req->uri, swc_get_url4restart()) == 0) {
 		// restart
+		ESP_LOGI(TAG,"%s: restart requested", __func__);
 		delayed_restart(5);
 		swc_send_message_response(req, "RESTART INITIATED");
 
 	} else {
 		httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "nothing found here\n");
 	}
-
+	// */
+	ESP_LOGI(TAG, "%s: uri '%s' called, count=%d, DONE.", __func__, req->uri, count);
     return ESP_OK;
 }
 
@@ -538,6 +553,8 @@ void app_main(void) {
 
 	system_info_log();
 
+	int delay = 10000; // 10 sec
+
 #ifdef WITH_SNC
 	// ***** Init Bluetooth ******************
 	ESP_LOGI(TAG, "%s: INIT BLUETOOTH *******************", __func__);
@@ -564,6 +581,8 @@ void app_main(void) {
 
     ESP_ERROR_CHECK(swc_init());
 
+    vTaskDelay( pdMS_TO_TICKS(delay) );
+
     swc_connection_data_t swc_data;
 	get_wifi_connection_data(&swc_data);
 
@@ -573,7 +592,6 @@ void app_main(void) {
 #endif
 
 	// **** MAIN LOOP ****************
-	int delay = 10000; // 10 sec
 	while(1) {
 
 #ifdef WITH_SNC

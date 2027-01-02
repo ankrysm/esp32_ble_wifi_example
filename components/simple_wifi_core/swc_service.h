@@ -36,12 +36,30 @@
 #include "cJSON.h"
 #include "protocol_utils.h"
 
+#define WIFI_BANDWIDTH_T2TEXT(c) ( \
+		c==WIFI_BW20 ? "20" : \
+		c==WIFI_BW40 ? "40" : \
+		c==WIFI_BW80 ? "80" :\
+        c==WIFI_BW160 ? "160" : \
+        c==WIFI_BW80_BW80 ? "80+80" : \
+        "???" )
+
+#define TEXT2WIFI_BANDWIDTH_T(c) ( \
+		!strcmp(c,"20") ? WIFI_BW20 : \
+		!strcmp(c,"40") ? WIFI_BW40 : \
+		!strcmp(c,"80") ? WIFI_BW80 : \
+		!strcmp(c,"160") ? WIFI_BW160 : \
+		!strcmp(c,"80+80") ? WIFI_BW80_BW80 : \
+			0 \
+		)
 
 #ifndef NVL
 #define NVL(a,b) ((a)?(a):(b))
 #endif
 
 //#define WITH_TASK_LOGGING
+
+
 
 #define ESP_WIFI_SCAN_AUTH_MODE_THRESHOLD WIFI_AUTH_WPA_PSK
 
@@ -54,7 +72,7 @@
 #define WPA2_MINIMUM_PASSWORD_LENGTH 8
 
 #define LEN_SWC_URL 64
-#define LEN_SWC_JSON_ROOT 32
+#define LEN_SWC_PREFIX 32
 
 #define HTTP_URL_SWC_ROOT "/"
 
@@ -62,6 +80,7 @@
 #define HTTP_URL_WIFI_MANAGER_AP     "ap.json" // json data with a list of accesspoints
 #define HTTP_URL_WIFI_MANAGER_STATUS "status.json" // json data without list of accesspoints
 #define HTTP_URL_WIFI_MANAGER_STORE  "store.html" // store WIFI data
+#define HTTP_URL_WIFI_MANAGER_RESTART  "restart.html" // restart device
 
 
 #define SWC_STORAGE_NAME_SPACE   "SimpleWifiCore"
@@ -101,6 +120,8 @@ typedef enum {
 #define DEFAULT_HOSTNAME                    DEFAULT_AP_SSID
 #define DEFAULT_SWC_URL                     HTTP_URL_SWC_ROOT"swc.html"
 #define DEFAULT_JSON_ROOT                   HTTP_URL_SWC_ROOT"swc_"
+
+#define PLACEHOLDER4PASSWORD                "XXXX"
 
 // DHCP server option
 #define DHCPS_OFFER_DNS             0x02
@@ -261,13 +282,14 @@ typedef struct swc_config_sta {
 	esp_netif_ip_info_t sta_static_ip_config;
 	uint16_t max_connect_retries;
 	uint16_t max_failure_retry_cnt;
+	wifi_ps_type_t power_save;
 } swc_config_sta_t;
 
 typedef struct swc_config_sys {
 	// system and web interface
 	char hostname[LEN_HOSTNAME];
 	char url[LEN_SWC_URL];
-	char jsonroot[LEN_SWC_JSON_ROOT];
+	char prefix[LEN_SWC_PREFIX];
 } swc_config_sys_t;
 
 typedef struct wifi_connection_data {

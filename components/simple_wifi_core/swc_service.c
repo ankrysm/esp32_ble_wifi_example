@@ -690,7 +690,7 @@ static void swc_process_event(swc_queue_message_t *msg) {
 		// - credentials changed
 		// try reconnect if STA or APSTA is up
 
-		swc_stop_task(wmt_connect); // XXX
+		swc_stop_task(wmt_connect);
 
 		int reason = -1;
 		{
@@ -702,10 +702,6 @@ static void swc_process_event(swc_queue_message_t *msg) {
 		swc_data.sta_connect_status = s_wifi_sta_disconnected;
 		memset(&swc_data.sta_ip_info, 0, sizeof(swc_data.sta_ip_info));
 
-//		// check and set credentials
-//		swc_check_sta_credentials();
-
-		//int reason = msg->param.ival;
 		swc_data.sta_disconnect_reason = reason;
 
 		bool tryit_again = true;
@@ -910,7 +906,7 @@ static void swc_process_event(swc_queue_message_t *msg) {
 				, __func__
 				, evtname
 				, swc_data.cfg_sta.sta_ssid
-				, swc_data.cfg_sta.sta_password
+				, "XXXX" //swc_data.cfg_sta.sta_password
 				, wifi_status2text(swc_data.sta_if_status)
 				, wifi_status2text(swc_data.ap_if_status)
 		);
@@ -1271,13 +1267,8 @@ static void swc_process_tasks() {
 static void swc_main_task(void* arg) {
 	ESP_LOGI(TAG, "%s: start", __func__);
 
-
-	// *****************  start network service main loop ****************************
-
 	swc_queue_message_t evt;
-
 	while(1) {
-
 		// wait for event
 		BaseType_t rcq = xQueueReceive( wm_event_queue, &evt, pdMS_TO_TICKS(QUEUE_TIMEOUT_MILLIES));
 
@@ -1290,46 +1281,6 @@ static void swc_main_task(void* arg) {
 
 	} // while
 }
-
-/**
- * overwrite config ( default or got from storage)
- * /
-esp_err_t set_wifi_connection_data(swc_config_t *config) {
-	memset(&swc_data, 0, sizeof(swc_data));
-
-	memcpy(&swc_data.cfg, config, sizeof(swc_data.cfg));
-
-//	strlcpy(swc_data.cfg.ap_ssid, (config->ap_ssid? config->ap_ssid:"esp32"), sizeof(swc_data.cfg.ap_ssid));
-//	strlcpy(swc_data.cfg.ap_password,(config->ap_password ? config->ap_password : "esp32pass"), sizeof(swc_data.cfg.ap_password));
-//	swc_data.cfg.ap_channel = config->ap_channel;
-//
-//	strlcpy(swc_data.url, HTTP_URL_WIFI_MANAGER_ROOT, sizeof(swc_data.url));
-//	strlcat(swc_data.url, (config->url ? config->url :"wm.html"), sizeof(swc_data.url));
-//
-//	strlcpy(swc_data.jsonroot, HTTP_URL_WIFI_MANAGER_ROOT, sizeof(swc_data.jsonroot));
-//	strlcat(swc_data.jsonroot, (config->jsonroot ? config->jsonroot :"wm"), sizeof(swc_data.jsonroot));
-//
-//	strlcpy(swc_data.hostname, (config->hostname? config->hostname: "donkey"), sizeof(swc_data.hostname));
-
-	// TODO from storage!!
-	//strlcpy(wm_data.sta_ssid, "XXXX", sizeof(wm_data.sta_ssid));
-	//strlcpy(wm_data.sta_passwd, "YYYYYYYY", sizeof(wm_data.sta_passwd));
-
-	ESP_LOGI(TAG, "%s: AP:%s/%s/%d, STA:%s/%s, hostname:%s, url:%s, jsonroot:%s"
-			, __func__
-			, swc_data.cfg_ap.ap_ssid
-			, swc_data.cfg_ap.ap_password
-			, swc_data.cfg_ap.ap_channel
-			, swc_data.cfg_sta.sta_ssid
-			, swc_data.cfg_sta.sta_password
-			, swc_data.cfg_sys.hostname
-			, swc_data.cfg_sys.url
-			, swc_data.cfg_sys.jsonroot
-	);
-	return ESP_OK;
-}
-// */
-
 
 /**
  * Initialize Simple Wifi Core
@@ -1352,14 +1303,13 @@ esp_err_t swc_init() {
 
 	wifi_connection_data_mutex = xSemaphoreCreateMutex();
     s_wifi_event_group = xEventGroupCreate();
-	//wm_task_queue = xQueueCreate( DEFAULT_QUEUE_SIZE, sizeof( swc_queue_message_t) );
 	wm_event_queue = xQueueCreate( DEFAULT_QUEUE_SIZE, sizeof( swc_queue_message_t) );
 
     // **** Init configuration ****
-	//rc = set_wifi_connection_data(config);
 	if ( swc_url_for_restart)
 		free(swc_url_for_restart);
-	asprintf(&swc_url_for_restart, "%s%s", swc_data.cfg_sys.jsonroot, "restart.html");
+	asprintf(&swc_url_for_restart, "%s%s", swc_data.cfg_sys.prefix, HTTP_URL_WIFI_MANAGER_RESTART);
+	ESP_LOGI(TAG, "%s: url for restart is '%s'", __func__, NVL(swc_url_for_restart,""));
 
 	// reset tasks
 	memset(&swc_data.tasks, 0, sizeof(swc_data.tasks));
@@ -1402,7 +1352,7 @@ esp_err_t swc_init() {
 
 	// **** Initialize AP *************************************
 	// TODO set bandwith, hidden flag
-	swc_data.wifi_ap_config.ap.channel = cfg_ap->ap_channel; //ESP_AP_WIFI_CHANNEL;
+	swc_data.wifi_ap_config.ap.channel = cfg_ap->ap_channel;
 	swc_data.wifi_ap_config.ap.max_connection = cfg_ap->max_connection;
 	swc_data.wifi_ap_config.ap.pmf_cfg.required = false;
 
@@ -1432,18 +1382,21 @@ esp_err_t swc_init() {
 
 	ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_APSTA));
 	ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &swc_data.wifi_ap_config));
-	//TODO ESP_ERROR_CHECK(esp_wifi_set_bandwidth(WIFI_IF_AP, wifi_settings.ap_bandwidth));
-	//TODO ESP_ERROR_CHECK(esp_wifi_set_ps(wifi_settings.sta_power_save));
+	ESP_ERROR_CHECK(esp_wifi_set_bandwidth(WIFI_IF_AP, cfg_ap->ap_bandwidth));
 
-	ESP_LOGI(TAG, "%s: AP config finished. SSID:'%s' password:'%s' channel:%hhu",
+
+	ESP_LOGI(TAG, "%s: AP config finished. SSID:'%s' password:'%s' channel:%hhu, bw:%s MHz",
 			__func__
 			, cfg_ap->ap_ssid
 			, cfg_ap->ap_password
 			, cfg_ap->ap_channel
+			, WIFI_BANDWIDTH_T2TEXT(cfg_ap->ap_bandwidth)
 	);
 
 
 	// ****** Initialize STA ******************************************
+
+	ESP_ERROR_CHECK(esp_wifi_set_ps(cfg_sta->power_save));
 
 	swc_data.wifi_sta_config.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
 	swc_data.wifi_sta_config.sta.failure_retry_cnt = cfg_sta->max_failure_retry_cnt;
@@ -1487,18 +1440,19 @@ esp_err_t swc_init() {
 		swc_data.sta_if_status = s_wifi_sta_idle;
 	}
 
-	ESP_LOGI(TAG, "%s: STA config finished. SSID:'%s' password:'%s', max_connect_retries:%d, max_failure_retry_cnt:%d"
+	ESP_LOGI(TAG, "%s: STA config finished. SSID:'%s' password:'%s', max_connect_retries:%d, max_failure_retry_cnt:%d, power_save:%d"
 			, __func__
 			, swc_data.wifi_sta_config.sta.ssid
-			, swc_data.wifi_sta_config.sta.password
+			, (swc_data.wifi_sta_config.sta.password[0] > '\0' ? "<hidden>" : "<empty>") //swc_data.wifi_sta_config.sta.password
 			, swc_data.cfg_sta.max_connect_retries
 			, swc_data.cfg_sta.max_failure_retry_cnt
+			, swc_data.cfg_sta.power_save
 	);
 
-	ESP_LOGI(TAG, "%s: SYS config, url:'%s', jsonroot:'%s', hostname:'%s'"
+	ESP_LOGI(TAG, "%s: SYS config, url:'%s', prefix:'%s', hostname:'%s'"
 			, __func__
 			, swc_data.cfg_sys.url
-			, swc_data.cfg_sys.jsonroot
+			, swc_data.cfg_sys.prefix
 			, swc_data.cfg_sys.hostname
 	);
 
@@ -1519,7 +1473,7 @@ esp_err_t swc_init() {
 	TaskHandle_t xTaskHandle=NULL;
 
 	// Start the task
-	xTaskCreate(&swc_main_task, "wifimanager", sz_stack, (void*) NULL, 0, &xTaskHandle);
+	xTaskCreate(&swc_main_task, "swc", sz_stack, (void*) NULL, 0, &xTaskHandle);
 
 	return rc;
 
@@ -1538,14 +1492,14 @@ static esp_err_t swc_reconfigure_wifi_sta(char *ssid, char *password) {
 				strcmp(swc_data.cfg_sta.sta_ssid, NVL(ssid,"")) ||
 				strcmp(swc_data.cfg_sta.sta_password, NVL(password,""))
 		) {
-			ESP_LOGI(TAG, "%s: ssid:'%s' password:'%s', has changed, store it", __func__, NVL(ssid,""), NVL(password,""));
+			ESP_LOGI(TAG, "%s: ssid:'%s' password:'%s', has changed, store it", __func__, NVL(ssid,""), "<hidden>");
 
 			strlcpy(swc_data.cfg_sta.sta_ssid, (ssid?ssid:""), sizeof(swc_data.cfg_sta.sta_ssid));
 			strlcpy(swc_data.cfg_sta.sta_password, (password?password:""), sizeof(swc_data.cfg_sta.sta_password));
 
 			swc_store_config();
 		} else {
-			ESP_LOGI(TAG, "%s: ssid:'%s' password:'%s', no changes", __func__, NVL(ssid,""), NVL(password,""));
+			ESP_LOGI(TAG, "%s: ssid:'%s' password:'%s', no changes", __func__, NVL(ssid,""), "<hidden>");
 		}
 
 		unlock_wifi_connection_data();
@@ -1564,7 +1518,7 @@ static esp_err_t swc_reconfigure_wifi_sta(char *ssid, char *password) {
 /**
  * Reconfigure AP configuration with new SSID, password and channel
  */
-static esp_err_t swc_reconfigure_wifi_ap(char *ap_ssid, char *ap_password, uint8_t ap_channel) {
+static esp_err_t swc_reconfigure_wifi_ap(char *ap_ssid, char *ap_password, uint8_t ap_channel, wifi_bandwidth_t ap_bandwidth) {
 
 	if ( lock_wifi_connection_data(SEM_TAKE_WAIT_MILLIES)) {
 
@@ -1572,19 +1526,28 @@ static esp_err_t swc_reconfigure_wifi_ap(char *ap_ssid, char *ap_password, uint8
 		if (
 				strcmp(swc_data.cfg_ap.ap_ssid, NVL(ap_ssid,"")) ||
 				strcmp(swc_data.cfg_ap.ap_password, NVL(ap_password,"")) ||
-				(swc_data.cfg_ap.ap_channel != ap_channel)
+				(swc_data.cfg_ap.ap_channel != ap_channel) ||
+				(swc_data.cfg_ap.ap_bandwidth != ap_bandwidth)
 		) {
-			ESP_LOGI(TAG, "%s: ssid:'%s' password:'%s', channel:%d, has changed, store it"
-					, __func__, NVL(ap_ssid,""), NVL(ap_password,""), ap_channel);
+			ESP_LOGI(TAG, "%s: ssid:'%s' password:'%s', channel:%d, bw:%d, has changed, store it"
+					, __func__
+					, NVL(ap_ssid,"")
+					, "<hidden>" //NVL(ap_password,"")
+					, ap_channel
+					, ap_bandwidth);
 
 			strlcpy(swc_data.cfg_ap.ap_ssid, NVL(ap_ssid,""), sizeof(swc_data.cfg_ap.ap_ssid));
 			strlcpy(swc_data.cfg_ap.ap_password, NVL(ap_password,""), sizeof(swc_data.cfg_ap.ap_password));
 			swc_data.cfg_ap.ap_channel = ap_channel;
+			swc_data.cfg_ap.ap_bandwidth = ap_bandwidth;
 			swc_store_config();
 
 		} else {
 			ESP_LOGI(TAG, "%s: ssid:'%s' password:'%s' channel:%d, no changes"
-					, __func__, NVL(ap_ssid,""), NVL(ap_password,""), ap_channel);
+					, __func__
+					, NVL(ap_ssid,"")
+					, "<hidden>" //NVL(ap_password,"")
+					, ap_channel);
 		}
 
 		unlock_wifi_connection_data();
@@ -1658,7 +1621,8 @@ static esp_err_t swc_get_handler_ap_status_json(httpd_req_t *req, bool include_a
 
 	// STA
 	cJSON_AddStringToObject(jsta, "ssid", (const char*)swc_data.cfg_sta.sta_ssid);
-	//cJSON_AddStringToObject(jsta, "pw", (const char*)wifi_connection_data.sta_passwd);
+	cJSON_AddStringToObject(jsta, "pw", PLACEHOLDER4PASSWORD);
+	cJSON_AddNumberToObject(jsta, "powersave",swc_data.cfg_sta.power_save); // 0,1,2
 
 	cJSON_AddStringToObject(jsta, "if_status", (const char*)wifi_status2text(swc_data.sta_if_status));
 	cJSON_AddStringToObject(jsta, "conn_status", (const char*)wifi_status2text(swc_data.sta_connect_status));
@@ -1677,12 +1641,13 @@ static esp_err_t swc_get_handler_ap_status_json(httpd_req_t *req, bool include_a
 	cJSON_AddItemToObject(jmain, "ap", jap);
 
 	cJSON_AddStringToObject(jap, "ssid", (const char*)swc_data.cfg_ap.ap_ssid);
-	//cJSON_AddStringToObject(jap, "pw", (const char*)wifi_connection_data.ap_passwd);
+	cJSON_AddStringToObject(jap, "pw", PLACEHOLDER4PASSWORD);
 	cJSON_AddStringToObject(jap, "status", (const char*)wifi_status2text(swc_data.ap_if_status));
 	cJSON_AddStringToObject(jap, "ip", (const char*)DEFAULT_AP_IP);
 	cJSON_AddStringToObject(jap, "netmask", (const char*)DEFAULT_AP_NETMASK);
 	cJSON_AddStringToObject(jap, "gw", (const char*)DEFAULT_AP_GATEWAY);
 	cJSON_AddNumberToObject(jap, "channel", swc_data.cfg_ap.ap_channel);
+	cJSON_AddStringToObject(jap, "bw", WIFI_BANDWIDTH_T2TEXT(swc_data.cfg_ap.ap_bandwidth));
 
 	// System
 	cJSON_AddNumberToObject(jsystem, "free_heap_size",esp_get_free_heap_size());
@@ -1746,15 +1711,18 @@ static esp_err_t swc_get_handler_store_html(httpd_req_t *req) {
 	const size_t param_len=64;
 	char param[param_len];
 
-	char *param_keys[]={"topic", "ssid", "pw", "apssid", "appw", "apchannel", NULL};
+	//                   0        1       2     3     4         5       6            7
+	char *param_keys[]={"topic", "ssid", "pw", "ps", "apssid", "appw", "apchannel", "apbw", NULL};
 
 	char *ssid = NULL;
 	char *pw = NULL;
 	char *topic = NULL;
+	char *powersave = NULL;
 
 	char *apssid = NULL;
 	char *appw = NULL;
 	char *apchannel = NULL;
+	char *apbw = NULL;
 
 	char*  buf;
 	size_t buf_len;
@@ -1766,18 +1734,19 @@ static esp_err_t swc_get_handler_store_html(httpd_req_t *req) {
 
 		if (httpd_req_get_url_query_str(req, buf, buf_len) == ESP_OK) {
 
-			ESP_LOGI(TAG, "%s: Found URL query => '%s'",__func__,  buf);
+			//ESP_LOGI(TAG, "%s: Found URL query => '%s'",__func__,  buf);
 
 			for ( int i=0; param_keys[i]; i++) {
+				bool log_param=true;
+
 				char *param_key = param_keys[i];
 				if (httpd_query_key_value(buf, param_key, param, param_len) != ESP_OK) {
 					continue; // isn't the wanted key
 				}
-				ESP_LOGI(TAG, "%s: Found URL query parameter => %s=%s", __func__, param_key, param);
+				//ESP_LOGI(TAG, "%s: Found URL query parameter => %s=%s", __func__, param_key, param);
 
 				// decode the parameter, alloc dec_param, has to be freed
 				char *dec_param = url_decode(param);
-				ESP_LOGI(TAG, "%s: Decoded query parameter for %s = '%s'", __func__, param_key, dec_param);
 
 				switch(i) {
 				case 0: // topic
@@ -1788,31 +1757,49 @@ static esp_err_t swc_get_handler_store_html(httpd_req_t *req) {
 					break;
 				case 2: // pw
 					pw = dec_param;
+					log_param = false;
 					break;
-				case 3: // apssid
+				case 3: // sta powersave
+					powersave = dec_param;
+					break;
+				case 4: // apssid
 					apssid = dec_param;
 					break;
-				case 4: // appw
+				case 5: // appw
 					appw = dec_param;
+					log_param = false;
 					break;
-				case 5: // apchannel
+				case 6: // apchannel
 					apchannel = dec_param;
+					break;
+				case 7: // apbandwidth
+					apbw = dec_param;
 					break;
 				default:
 					ESP_LOGW(TAG, "%s: parameter %d NYI", __func__, i);
 				}
+				ESP_LOGI(TAG, "%s: Decoded query parameter '%s'='%s'"
+						, __func__
+						, param_key
+						, (log_param ? dec_param : "<hidden>")
+				);
 			}
 		}
 		free(buf);
 
 	}
 
-	ESP_LOGI(TAG,"%s: buflen=%d, topic:'%s', ssid:'%s', pw:'%s', apssid:'%s', appw:'%s', apchannel:'%s'"
+	ESP_LOGI(TAG,"%s: buflen=%d, topic:'%s', ssid:'%s', pw:'%s', ps:%s, apssid:'%s', appw:'%s', apchannel:'%s', apbw:'%s'"
 			, __func__
 			, buf_len
 			, NVL(topic,"")
-			, NVL(ssid,""), NVL(pw,"")
-			, NVL(apssid,""), NVL(appw,""), NVL(apchannel,"")
+			, NVL(ssid,"")
+			, "{hidden}" //NVL(pw,"")
+			, NVL(powersave,"")
+			, NVL(apssid,"")
+			, "{hidden}" //NVL(appw,"")
+			, NVL(apchannel,"")
+			, NVL(apbw,"")
 			);
 
 	esp_err_t rc = ESP_OK;
@@ -1834,6 +1821,8 @@ static esp_err_t swc_get_handler_store_html(httpd_req_t *req) {
 		} else if ( !strcasecmp(topic,"ap")) {
 			do {
 				int nApChannel = atoi(NVL(apchannel,"0"));
+				wifi_bandwidth_t nApBandwidth = WIFI_BW20;
+
 				if ( nApChannel < 1 || nApChannel > 14) {
 					msg = "WRONG AP CHANNEL";
 					break;
@@ -1842,11 +1831,18 @@ static esp_err_t swc_get_handler_store_html(httpd_req_t *req) {
 					msg = "MISSING AP SSID/PW";
 					break;
 				}
-				rc = swc_reconfigure_wifi_ap(apssid, appw, nApChannel);
-				msg =rc == ESP_OK ? "SUCCESS" : "FAILED";
+				if ( apbw) {
+					nApBandwidth = TEXT2WIFI_BANDWIDTH_T(apbw);
+					if ( nApBandwidth==0) {
+						msg = "WRONG BANDWIDTH";
+						break;
+					}
+				}
+				rc = swc_reconfigure_wifi_ap(apssid, appw, nApChannel, nApBandwidth);
+				msg = rc == ESP_OK ? "SUCCESS" : "FAILED";
 			} while(0);
 
-		} else if ( !strcasecmp(topic,"closeap")) {
+		} else if ( !strcasecmp(topic,"stopap")) {
 			swc_trigger_new_mode("STA");
 			ESP_LOGI(TAG, "%s: trigger_new_mode 'STA' done", __func__);
 			msg = "CLOSE AP TRIGGERED";
@@ -1855,18 +1851,6 @@ static esp_err_t swc_get_handler_store_html(httpd_req_t *req) {
 			swc_trigger_new_mode("APSTA");
 			ESP_LOGI(TAG, "%s: trigger_new_mode 'APSTA' done", __func__);
 			msg = "START AP TRIGGERED";
-
-//		} else if ( !strcasecmp(topic,"restart")) {
-//			TimerHandle_t timer_handle = xTimerCreate(
-//					NULL,
-//					pdMS_TO_TICKS(5000),
-//					pdFALSE, // one shot
-//					( void * ) 0,
-//					timer4restart_cb
-//			);
-//			xTimerStart(timer_handle, 0);
-//			msg = "RESTART REQUESTED";
-//
 
 		} else {
 			msg = "UNEXPECTED TOPIC";
@@ -1880,14 +1864,6 @@ static esp_err_t swc_get_handler_store_html(httpd_req_t *req) {
 
 	ESP_LOGI(TAG, "%s: response:'%s'", __func__, msg);
 
-//	char resptxt[64]={0};
-//	snprintf(resptxt, sizeof(resptxt), "{\"msg\":\"%s\"}", msg);
-
-//	httpd_resp_set_status(req, HTTPD_200);
-//	httpd_resp_set_type(req, HTTPD_TYPE_JSON);
-//	httpd_resp_set_hdr(req, HTTP_CACHE_CONTROL_HEADER, HTTP_CACHE_CONTROL_DATA);
-//	httpd_resp_set_hdr(req, HTTP_PRAGME_HEADER, HTTP_PRAGME_DATA);
-//	httpd_resp_send(req, resptxt, HTTPD_RESP_USE_STRLEN);
 	swc_send_message_response(req, msg);
 
 	// free memory
@@ -1897,12 +1873,17 @@ static esp_err_t swc_get_handler_store_html(httpd_req_t *req) {
 		free(ssid);
 	if (pw)
 		free(pw);
+	if ( powersave)
+		free(powersave);
+
 	if ( apssid)
 		free(apssid);
 	if (appw)
 		free(appw);
 	if ( apchannel)
 		free(apchannel);
+	if ( apbw)
+		free(apbw);
 
 	return ESP_OK;
 
@@ -1924,7 +1905,7 @@ static esp_err_t swc_get_handler_wifi_html(httpd_req_t *req) {
 		len = s - (char*)wifi_html_start;
 		httpd_resp_send_chunk(req, (char*)wifi_html_start, len);
 		// send replacement
-		httpd_resp_send_chunk(req, swc_data.cfg_sys.jsonroot, strlen(swc_data.cfg_sys.jsonroot));
+		httpd_resp_send_chunk(req, swc_data.cfg_sys.prefix, strlen(swc_data.cfg_sys.prefix));
 		// send the remains after found pattern
 		s+=l_search;
 		httpd_resp_send_chunk(req, s, (char*)wifi_html_end - s);
@@ -1941,18 +1922,26 @@ static esp_err_t swc_get_handler_wifi_html(httpd_req_t *req) {
 
 bool swc_get_handler(httpd_req_t *req) {
 
+	if ( strcmp(req->uri, swc_data.cfg_sys.url) == 0) {
+		// wifi settings main page
+		ESP_LOGI(TAG,"%s: simple wifi core url '%s' detected", __func__, swc_data.cfg_sys.url);
+		swc_get_handler_wifi_html(req);
+		return true;
+	}
 
-	if ( strstr(req->uri, swc_data.cfg_sys.jsonroot) == req->uri) {
-		//ESP_LOGI(TAG,"%s: jsonroot '%s' detected", __func__, swc_data.cfg_sys.jsonroot);
+	if ( strstr(req->uri, swc_data.cfg_sys.prefix) == req->uri) {
+		// prefix matched
+		//ESP_LOGI(TAG,"%s: prefix '%s' detected", __func__, swc_data.cfg_sys.jsonroot);
 
-		// xx_ap.json, xx_status.json or xx_store.html, with xx_ : jsonroot
+		// xx_ap.json, xx_status.json or xx_store.html, with xx_ : prefix
 		char *urls[]={HTTP_URL_WIFI_MANAGER_AP, HTTP_URL_WIFI_MANAGER_STATUS, HTTP_URL_WIFI_MANAGER_STORE, NULL };
 		int i=0;
 		for (i=0; urls[i]; i++) {
 			char url[LEN_SWC_URL];
-			strlcpy(url, swc_data.cfg_sys.jsonroot, sizeof(url));
+			strlcpy(url, swc_data.cfg_sys.prefix, sizeof(url));
 			strlcat(url, urls[i], sizeof(url));
 			if ( strstr(req->uri, url) == req->uri) {
+
 
 				switch (i) {
 				case 0: // xx_ap.json
@@ -1972,25 +1961,19 @@ bool swc_get_handler(httpd_req_t *req) {
 			} // if
 		} // for
 
-		if ( urls[i] == NULL) {
-			// is with jsonroot prefix but not in the list above
-
-			//ESP_LOGI(TAG,"%s: url %s isn't for simple wifi core", __func__, req->uri);
-
+		if ( urls[i]) {
+			ESP_LOGI(TAG, "%s: url '%s' called", __func__, urls[i]);
+			return true;
+		} else {
+			// is with SWC prefix but not in the list above, must be handled by caller
+			ESP_LOGI(TAG,"%s: url %s isn't for simple wifi core", __func__, req->uri);
 			return false;
 		}
-
-	} else if ( strcmp(req->uri, swc_data.cfg_sys.url) == 0) {
-		// wifi settings main page
-		//ESP_LOGI(TAG,"%s: simple wifi core url '%s' detected", __func__, swc_data.cfg_sys.url);
-		swc_get_handler_wifi_html(req);
-
-	} else {
-
-		//ESP_LOGI(TAG,"%s: url %s not for simple wifi core", __func__, req->uri);
-		return false; // uri doesn't belong to SWC
 	}
-	return true; // uri belongs to wifi manager and has been processed
+
+	ESP_LOGI(TAG,"%s: url %s not for simple wifi core", __func__, req->uri);
+	return false; // uri doesn't belong to SWC
+
 
 }
 
@@ -2241,7 +2224,7 @@ static esp_err_t swc_read_config() {
 	swc_config_sys_t cfg_sys = {
 			.hostname = DEFAULT_AP_SSID,
 			.url = DEFAULT_SWC_URL,
-			.jsonroot = DEFAULT_JSON_ROOT,
+			.prefix = DEFAULT_JSON_ROOT,
 	};
 	if (!swc_read_config_blob(handle, swc_storage_cfg_sys, &cfg_sys, sizeof(cfg_sys))) {
 		storage |= store_sys;
@@ -2289,19 +2272,28 @@ static esp_err_t swc_read_config() {
 		ESP_LOGI(TAG, "%s: no storage needed", __func__);
 	}
 
-	ESP_LOGI(TAG, "%s: AP(%s):%s/%s/%d, STA(%s):%s/%s, SYS(%s): hostname:%s, url:%s, jsonroot:%s"
+	ESP_LOGI(TAG, "%s: AP(%s): ssid:'%s' pw:'%s' channel:%d, bw:%s MHz"
 			, __func__
-			, (storage & store_ap ? "S":"R")
+			, (storage & store_ap ? "changed":"read")
 			, swc_data.cfg_ap.ap_ssid
 			, swc_data.cfg_ap.ap_password
 			, swc_data.cfg_ap.ap_channel
-			, (storage & store_sta ? "S":"R")
+			, WIFI_BANDWIDTH_T2TEXT(swc_data.cfg_ap.ap_bandwidth)
+	);
+
+	ESP_LOGI(TAG, "%s: STA(%s): ssid:'%s' pw:%s"
+			, __func__
+			, (storage & store_sta ? "changed":"read")
 			, swc_data.cfg_sta.sta_ssid
-			, swc_data.cfg_sta.sta_password
-			, (storage & store_sys ? "S":"R")
+			, strlen(swc_data.cfg_sta.sta_password) > 0 ? "<hidden>":"<empty>" //swc_data.cfg_sta.sta_password
+	);
+
+	ESP_LOGI(TAG, "%s: SYS(%s): hostname:%s, url:%s, prefix:%s"
+			, __func__
+			, (storage & store_sys ? "changed":"read")
 			, swc_data.cfg_sys.hostname
 			, swc_data.cfg_sys.url
-			, swc_data.cfg_sys.jsonroot
+			, swc_data.cfg_sys.prefix
 	);
 
 	ESP_LOGI(TAG, "%s: done.", __func__);
